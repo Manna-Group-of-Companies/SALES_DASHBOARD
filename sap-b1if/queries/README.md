@@ -27,14 +27,17 @@ though B1if's queries (`alert.sql`) can - B1if has its own login.
   query reads the rep from the Manna sales order the PO was raised for,
   `OPOR.U_MannaMtSo` → `ORDR.SlpCode`.
 - **Hi-Tech Pretreads.** The rep is Hi-Tech's own sales order's sales
-  employee. Hi-Tech's sales employees are named exactly as in ERPNext (Amjad
-  Pr, Sirajudheen Kasim, Jaimon D, Prashanth); Manna Treads' are not (Amjad
-  KZKD, Siraj-KTM, Jaimon). Until 24 Nov B1if step 2 matched Manna's name, found
-  nothing, and left every order on the customer's default *Corporate - Sisters
-  Concerns*. Step 2 now matches the ERPNext rep first, read from the "- rep
-  <name>" the sync writes at the end of the Manna order's remarks
-  (`step2-ht-so/sql-mt.xsl` `ErpRep`, `sql-ht.xsl`), and Manna's name second.
-  A new rep must exist in Hi-Tech's sales employees with the ERPNext spelling.
+  employee, and it is the same name as on the Manna order (Siraj-KTM, Amjad
+  KZKD), so the two queries agree. Hi-Tech's sales employees were named as in
+  ERPNext (Amjad Pr, Sirajudheen Kasim); Manna Treads' are not, so B1if step 2
+  found nothing and left every order on the customer's default *Corporate -
+  Sisters Concerns*. On 24 Nov Manna's sales team was copied into Hi-Tech as it
+  is (codes 16-32; PRASHANTH is Hi-Tech's existing Prashanth, 14), the
+  ERPNext-named entries kept. Step 2 now matches Manna's name first and the
+  ERPNext rep second, read from the "- rep <name>" the sync writes at the end of
+  the Manna order's remarks (`step2-ht-so/sql-mt.xsl` `ErpRep`, `sql-ht.xsl`).
+  **A sales employee added in Manna Treads must be added in Hi-Tech too, with
+  the same spelling.**
 
 ## Changing them
 

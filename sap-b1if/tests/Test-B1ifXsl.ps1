@@ -183,11 +183,12 @@ $st = XS $o '//Sql/Statement'
 Check 'step2_sql_ht_lists_every_item_of_the_purchase_order' ($st -match "\(N'PMB00101002'\), \(N'PMB''X'\)") $st
 Check 'step2_sql_ht_quotes_the_reps_name' ($st -match "SlpName = N'Arun D''Souza'")
 Check 'step2_sql_ht_finds_an_earlier_order_by_U_MannaMtPo' ($st -match "U_MannaMtPo = N'239'")
-# Hi-Tech's sales employees carry the ERPNext names; Manna Treads' do not (24 Nov 2026).
-$o = Invoke-Xsl 'step2-ht-so\sql-ht.xsl' (Msg @((Event '239' '22'), (Rows 'atom2' @((PoRow @{ SlpName = 'Siraj-KTM'; ErpRep = "Sirajudheen O'Kasim" }))))) 'atom3'
+# Hi-Tech carries Manna Treads' sales team as it is, plus the ERPNext-named reps (24 Nov 2026):
+# Manna's name first, the ERPNext rep when Manna's name is not there.
+$o = Invoke-Xsl 'step2-ht-so\sql-ht.xsl' (Msg @((Event '239' '22'), (Rows 'atom2' @((PoRow @{ SlpName = "Siraj-K'TM"; ErpRep = "Sirajudheen O'Kasim" }))))) 'atom3'
 $st = XS $o '//Sql/Statement'
-Check 'step2_sql_ht_looks_up_the_ERPNext_rep_first' ($st -match "ISNULL\(\(SELECT MIN\(SlpCode\) FROM OSLP WHERE SlpName = N'Sirajudheen O''Kasim'") $st
-Check 'step2_sql_ht_falls_back_to_Manna_Treads_sales_employee_name' ($st -match "\(SELECT MIN\(SlpCode\) FROM OSLP WHERE SlpName = N'Siraj-KTM' AND SlpName <> ''\)\) AS SlpCode") $st
+Check 'step2_sql_ht_looks_up_Manna_Treads_sales_employee_name_first' ($st -match "ISNULL\(\(SELECT MIN\(SlpCode\) FROM OSLP WHERE SlpName = N'Siraj-K''TM'") $st
+Check 'step2_sql_ht_falls_back_to_the_ERPNext_rep' ($st -match "\(SELECT MIN\(SlpCode\) FROM OSLP WHERE SlpName = N'Sirajudheen O''Kasim' AND SlpName <> ''\)\) AS SlpCode") $st
 $o = Invoke-Xsl 'step2-ht-so\sql-mt.xsl' (Msg (Event '6936')) 'atom7' @{ keyOf = 'so' }
 Check 'step2_sql_mt_reads_the_ERPNext_rep_from_the_sales_order_remarks' ((XS $o '//Sql/Statement') -match "CHARINDEX\(N' - rep ', CAST\(SO\.Comments AS nvarchar\(254\)\)\)[\s\S]*AS ErpRep")
 foreach ($live in @('deploy-2026-11-24\vBIU.Z.mannaicmtpo-atom7.xsl', 'deploy-2026-11-24\vBIU.Z.mannaicmtpo-atom9.xsl')) {
@@ -199,7 +200,8 @@ $liveText = [regex]::Replace($liveText, '<xsl:variable name="vptsDoc".*?</xsl:va
 [IO.File]::WriteAllText((Join-Path $root 'tests\_live-atom9.tmp.xsl'), $liveText)
 try { $o = Invoke-Xsl 'tests\_live-atom9.tmp.xsl' (Msg @((Event '6936'), (Rows 'atom8' @((PoRow @{ SlpName = 'Siraj-KTM'; ErpRep = 'Sirajudheen Kasim' }))))) 'atom9' }
 finally { Remove-Item (Join-Path $root 'tests\_live-atom9.tmp.xsl') -ErrorAction SilentlyContinue }
-Check 'live_atom9_looks_up_the_ERPNext_rep_first' ((XS $o '//Sql/Statement') -match "ISNULL\(\(SELECT MIN\(SlpCode\) FROM OSLP WHERE SlpName = N'Sirajudheen Kasim'") (XS $o '//Sql/Statement')
+Check 'live_atom9_looks_up_Manna_Treads_name_first' ((XS $o '//Sql/Statement') -match "ISNULL\(\(SELECT MIN\(SlpCode\) FROM OSLP WHERE SlpName = N'Siraj-KTM'") (XS $o '//Sql/Statement')
+Check 'live_atom9_falls_back_to_the_ERPNext_rep' ((XS $o '//Sql/Statement') -match "SlpName = N'Sirajudheen Kasim' AND SlpName <> ''\)\) AS SlpCode") (XS $o '//Sql/Statement')
 $o = Invoke-Xsl 'step2-ht-so\sql-ht.xsl' (Msg @((Event '239' '22'), (Rows 'atom2' @()))) 'atom3'
 Check 'step2_sql_ht_asks_nothing_when_there_is_no_purchase_order' ((XS $o '//Sql/Statement').Trim() -eq 'SELECT TOP 0 1 AS ItemCode')
 

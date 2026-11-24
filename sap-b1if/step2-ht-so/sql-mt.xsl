@@ -6,10 +6,11 @@
   PASS H does). Run by the next atom, Call SQL on Manna Treads' SysId.
 
   ErpRep is the ERPNext rep, from the "- rep <name>" the sync puts at the end
-  of the sales order's remarks. Hi-Tech's sales employees are named exactly as
-  in ERPNext (Amjad Pr, Sirajudheen Kasim); Manna Treads' are not (Amjad KZKD,
-  Siraj-KTM), so matching SlpName alone left every order on the customer's
-  default, Corporate - Sisters Concerns (24 Nov 2026).
+  of the sales order's remarks. Matching SlpName alone left every order on the
+  customer's default, Corporate - Sisters Concerns, because Hi-Tech's sales
+  employees were named as in ERPNext (Amjad Pr) and Manna Treads' are not
+  (Amjad KZKD). On 24 Nov 2026 Manna's sales team was copied into Hi-Tech as it
+  is; sql-ht matches SlpName first and ErpRep only when Manna's name is missing.
 
   As step 1's sql.xsl: built here because B1if does not substitute into the
   SQL atom, and the DocEntry goes in only as a number.

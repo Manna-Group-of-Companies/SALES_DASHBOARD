@@ -31,8 +31,8 @@ SELECT
 	ISNULL(C.CardType, &apos;&apos;) AS CustomerType, ISNULL(C.frozenFor, &apos;&apos;) AS CustomerFrozen, ISNULL(C.State1, &apos;&apos;) AS CustomerState,
 	(SELECT COUNT(*) FROM ORDR O WHERE O.U_MannaMtPo = N&apos;<xsl:value-of select="normalize-space($h/*[local-name()=&apos;DocEntry&apos;])"></xsl:value-of>&apos; AND O.CANCELED = &apos;N&apos;) AS SoCount,
 	(SELECT MIN(O.DocNum) FROM ORDR O WHERE O.U_MannaMtPo = N&apos;<xsl:value-of select="normalize-space($h/*[local-name()=&apos;DocEntry&apos;])"></xsl:value-of>&apos; AND O.CANCELED = &apos;N&apos;) AS SoDocNum,
-	ISNULL((SELECT MIN(SlpCode) FROM OSLP WHERE SlpName = N&apos;<xsl:call-template name="quote"><xsl:with-param name="s" select="normalize-space($h/*[local-name()=&apos;ErpRep&apos;])"></xsl:with-param></xsl:call-template>&apos; AND SlpName &lt;&gt; &apos;&apos;),
-		(SELECT MIN(SlpCode) FROM OSLP WHERE SlpName = N&apos;<xsl:call-template name="quote"><xsl:with-param name="s" select="normalize-space($h/*[local-name()=&apos;SlpName&apos;])"></xsl:with-param></xsl:call-template>&apos; AND SlpName &lt;&gt; &apos;&apos;)) AS SlpCode
+	ISNULL((SELECT MIN(SlpCode) FROM OSLP WHERE SlpName = N&apos;<xsl:call-template name="quote"><xsl:with-param name="s" select="normalize-space($h/*[local-name()=&apos;SlpName&apos;])"></xsl:with-param></xsl:call-template>&apos; AND SlpName &lt;&gt; &apos;&apos;),
+		(SELECT MIN(SlpCode) FROM OSLP WHERE SlpName = N&apos;<xsl:call-template name="quote"><xsl:with-param name="s" select="normalize-space($h/*[local-name()=&apos;ErpRep&apos;])"></xsl:with-param></xsl:call-template>&apos; AND SlpName &lt;&gt; &apos;&apos;)) AS SlpCode
 FROM (VALUES <xsl:for-each select="$rows"><xsl:if test="position() &gt; 1">, </xsl:if>(N&apos;<xsl:call-template name="quote"><xsl:with-param name="s" select="normalize-space(*[local-name()=&apos;ItemCode&apos;])"></xsl:with-param></xsl:call-template>&apos;)</xsl:for-each>) X(ItemCode)
 CROSS JOIN (
 	SELECT
