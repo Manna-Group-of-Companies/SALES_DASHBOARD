@@ -3,7 +3,8 @@
   Step 2, atom "sql-ht": what Hi-Tech's side of the decision needs, run by
   the next atom, Call SQL on Hi-Tech's SysId - its settings in its own
   @MANNA_IC, the customer Manna Treads is there, each item on the purchase
-  order, the sales person by name, and whether an order already carries this
+  order, the sales person by name (the ERPNext rep first, then Manna Treads'
+  sales employee name), and whether an order already carries this
   purchase order's DocEntry (U_MannaMtPo), which makes a second event for it
   harmless.
 
@@ -61,7 +62,8 @@ SELECT
 	ISNULL(C.CardType, '') AS CustomerType, ISNULL(C.frozenFor, '') AS CustomerFrozen, ISNULL(C.State1, '') AS CustomerState,
 	(SELECT COUNT(*) FROM ORDR O WHERE O.U_MannaMtPo = N'<xsl:value-of select="normalize-space($h/*[local-name()='DocEntry'])"/>' AND O.CANCELED = 'N') AS SoCount,
 	(SELECT MIN(O.DocNum) FROM ORDR O WHERE O.U_MannaMtPo = N'<xsl:value-of select="normalize-space($h/*[local-name()='DocEntry'])"/>' AND O.CANCELED = 'N') AS SoDocNum,
-	(SELECT MIN(SlpCode) FROM OSLP WHERE SlpName = N'<xsl:call-template name="quote"><xsl:with-param name="s" select="normalize-space($h/*[local-name()='SlpName'])"/></xsl:call-template>' AND SlpName &lt;&gt; '') AS SlpCode
+	ISNULL((SELECT MIN(SlpCode) FROM OSLP WHERE SlpName = N'<xsl:call-template name="quote"><xsl:with-param name="s" select="normalize-space($h/*[local-name()='ErpRep'])"/></xsl:call-template>' AND SlpName &lt;&gt; ''),
+		(SELECT MIN(SlpCode) FROM OSLP WHERE SlpName = N'<xsl:call-template name="quote"><xsl:with-param name="s" select="normalize-space($h/*[local-name()='SlpName'])"/></xsl:call-template>' AND SlpName &lt;&gt; '')) AS SlpCode
 FROM (VALUES <xsl:for-each select="$rows"><xsl:if test="position() &gt; 1">, </xsl:if>(N'<xsl:call-template name="quote"><xsl:with-param name="s" select="normalize-space(*[local-name()='ItemCode'])"/></xsl:call-template>')</xsl:for-each>) X(ItemCode)
 CROSS JOIN (
 	SELECT

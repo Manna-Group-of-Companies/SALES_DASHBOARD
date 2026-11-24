@@ -5,6 +5,12 @@
   order it was made for (Hi-Tech's order carries the rep, as the sync's
   PASS H does). Run by the next atom, Call SQL on Manna Treads' SysId.
 
+  ErpRep is the ERPNext rep, from the "- rep <name>" the sync puts at the end
+  of the sales order's remarks. Hi-Tech's sales employees are named exactly as
+  in ERPNext (Amjad Pr, Sirajudheen Kasim); Manna Treads' are not (Amjad KZKD,
+  Siraj-KTM), so matching SlpName alone left every order on the customer's
+  default, Corporate - Sisters Concerns (24 Nov 2026).
+
   As step 1's sql.xsl: built here because B1if does not substitute into the
   SQL atom, and the DocEntry goes in only as a number.
 
@@ -64,6 +70,8 @@ SELECT
 	CONVERT(char(10), CASE WHEN P.DocDueDate &lt; CAST(GETDATE() AS date) THEN CAST(GETDATE() AS date) ELSE P.DocDueDate END, 23) AS DueDate,
 	L.LineNum, ISNULL(L.ItemCode, '') AS ItemCode, L.Quantity, L.Price,
 	ISNULL(SP.SlpName, '') AS SlpName, ISNULL(CAST(SO.DocNum AS nvarchar(20)), '') AS MtSoNum,
+	ISNULL(LTRIM(RTRIM(CASE WHEN CHARINDEX(N' - rep ', CAST(SO.Comments AS nvarchar(254))) &gt; 0
+		THEN SUBSTRING(CAST(SO.Comments AS nvarchar(254)), CHARINDEX(N' - rep ', CAST(SO.Comments AS nvarchar(254))) + 7, 254) END)), '') AS ErpRep,
 	(SELECT MAX(U_Value) FROM [@MANNA_IC]<xsl:value-of select="$nl"/> WHERE Code = 'VENDOR') AS Vendor
 FROM OPOR P<xsl:value-of select="$nl"/>
 JOIN POR1 L<xsl:value-of select="$nl"/> ON L.DocEntry = P.DocEntry
