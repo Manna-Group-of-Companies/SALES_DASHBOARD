@@ -1,0 +1,101 @@
+{
+  "_about": "What stops an approval of a Manna Treads order (manna_sap_ready_on_approval, app/server/sap_ready_on_approval.py, 26 Nov 2026): the reasons the order sync's PASS M refuses a whole order that ERPNext can already see, plus the September 'I-' catalogue items SAP never had. Each case is problems_of(customer_code, lines) -> the list, in line order. Field names are the Sales Order Item's.",
+  "cases": [
+    {
+      "why": "an order PASS M takes: rolls of precured, hot sold by the kilo, solution in litres, gum in kilos",
+      "customer_code": "C-1013",
+      "lines": [
+        {"item_code": "PMD00809504", "item_name": "PCTR MANNA DOUBLE BLUE PM 175 105 (BLACK PEARL)", "custom_product_category": "PCTR", "custom_rolls": 2, "qty": 2, "custom_total_weight": 0, "amount": 20096, "rate": 10048},
+        {"item_code": "HMD001160", "item_name": "HOT MANNA DOUBLE BLUE 40 15 (BLACK PEARL)", "custom_product_category": "CTR", "custom_rolls": 0, "qty": 30, "custom_total_weight": 30, "amount": 9390, "custom_rate_per_kg": 313},
+        {"item_code": "SM030001", "item_name": "VULCANIZING SOLUTION MANNA 30", "custom_product_category": "Vulcanizing Solution", "custom_cans": 3, "qty": 3, "custom_total_weight": 90, "amount": 15600, "rate": 5200},
+        {"item_code": "BME2401002", "item_name": "BG EXPORT MANNA 240 02", "custom_product_category": "Bonding Gum", "qty": 40, "custom_total_weight": 40, "amount": 11640}
+      ],
+      "expect": []
+    },
+    {
+      "why": "a customer with no Manna Treads code (SAL-ORD-2026-00165, 18 Nov)",
+      "customer_code": "",
+      "lines": [
+        {"item_code": "PV001600510", "item_name": "PCTR VERDO AM 84 60 (POLY GOLD)", "custom_product_category": "PCTR", "custom_rolls": 1, "qty": 1, "custom_total_weight": 13, "amount": 3640}
+      ],
+      "expect": ["the customer has no Manna Treads SAP code (the office sets it on the customer)"]
+    },
+    {
+      "why": "a null customer code is no code",
+      "customer_code": null,
+      "lines": [],
+      "expect": ["the customer has no Manna Treads SAP code (the office sets it on the customer)"]
+    },
+    {
+      "why": "the old September solution SAP never had (I-14068, SAL-ORD-2026-00168/00176/00179) - named for what it is, not for its missing litres",
+      "customer_code": "C-1679",
+      "lines": [
+        {"item_code": "I-14068", "item_name": "RUBBER VULCANISING SOLUTION 30LTR", "custom_product_category": "Vulcanizing Solution", "qty": 1, "custom_total_weight": 0, "amount": 5430, "rate": 5430}
+      ],
+      "expect": ["I-14068 (RUBBER VULCANISING SOLUTION 30LTR) is an old item SAP does not have - use the SAP item instead"]
+    },
+    {
+      "why": "an old tread is refused too, whatever its weight",
+      "customer_code": "C-1414",
+      "lines": [
+        {"item_code": "i-11683", "item_name": "TREAD RUBBER  PRECURED BLACK PEARL 173 JKB 88\"", "custom_product_category": "PCTR", "custom_rolls": 1, "qty": 1, "custom_total_weight": 12, "amount": 5000}
+      ],
+      "expect": ["i-11683 (TREAD RUBBER  PRECURED BLACK PEARL 173 JKB 88\") is an old item SAP does not have - use the SAP item instead"]
+    },
+    {
+      "why": "a SAP solution with no litres is refused, as PASS M refuses it",
+      "customer_code": "C-1613",
+      "lines": [
+        {"item_code": "SM010001", "item_name": "VULCANIZING SOLUTION MANNA 10", "custom_product_category": "Vulcanizing Solution", "qty": 2, "custom_total_weight": 0, "amount": 3600}
+      ],
+      "expect": ["SM010001 has no weight (kilos, or litres for solution)"]
+    },
+    {
+      "why": "a roll line needs rolls, not kilos: the sync turns rolls into SAP's kilos itself",
+      "customer_code": "C-1221",
+      "lines": [
+        {"item_code": "PMD00306504", "custom_product_category": "PCTR", "custom_rolls": 0, "custom_loose_belts": 2, "qty": 0, "custom_total_weight": 0, "amount": 5370.4}
+      ],
+      "expect": ["PMD00306504 has no rolls"]
+    },
+    {
+      "why": "a precured line with rolls and no kilos goes through (the sync multiplies by Hi-Tech's weight per roll)",
+      "customer_code": "C-1221",
+      "lines": [
+        {"item_code": "PMD01800504", "custom_product_category": "pctr", "custom_rolls": 1, "qty": 1, "custom_total_weight": 0, "amount": 4164.8}
+      ],
+      "expect": []
+    },
+    {
+      "why": "the same item on two lines; the second is named, the first still checked",
+      "customer_code": "C-1414",
+      "lines": [
+        {"item_code": "HMD001340", "custom_product_category": "CTR", "custom_rolls": 3, "qty": 3, "custom_total_weight": 112.5, "amount": 32025},
+        {"item_code": "hmd001340", "custom_product_category": "CTR", "custom_rolls": 1, "qty": 1, "custom_total_weight": 37.5, "amount": 10675}
+      ],
+      "expect": ["hmd001340 is on more than one line - put it on one"]
+    },
+    {
+      "why": "a line with no item, and a line with no price",
+      "customer_code": "C-1662",
+      "lines": [
+        {"item_code": "", "qty": 1, "custom_total_weight": 10, "amount": 100},
+        {"item_code": "PMD02302502", "custom_product_category": "PCTR", "custom_rolls": 3, "qty": 3, "custom_total_weight": 0, "amount": 0, "rate": 0, "custom_rate_per_kg": 0}
+      ],
+      "expect": ["line 1 has no item", "PMD02302502 has no price"]
+    },
+    {
+      "why": "every reason at once, in order: the customer first, then the lines",
+      "customer_code": " ",
+      "lines": [
+        {"item_code": "I-14069", "item_name": "RUBBER VULCANISING SOLUTION 10LTR", "qty": 2, "custom_total_weight": 0, "amount": 3600},
+        {"item_code": "SM030001", "qty": 1, "custom_total_weight": 0, "amount": 181}
+      ],
+      "expect": [
+        "the customer has no Manna Treads SAP code (the office sets it on the customer)",
+        "I-14069 (RUBBER VULCANISING SOLUTION 10LTR) is an old item SAP does not have - use the SAP item instead",
+        "SM030001 has no weight (kilos, or litres for solution)"
+      ]
+    }
+  ]
+}

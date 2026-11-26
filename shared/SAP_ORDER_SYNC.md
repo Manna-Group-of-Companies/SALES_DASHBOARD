@@ -632,6 +632,25 @@ every run and the error is cleared when the document appears
 (`Test-B1ifLateError`). The dashboard does not
 show these yet.
 
+**Refused at approval, not after it — added 26 November 2026.** Because a
+PASS M refusal is never retried, four approved orders sat out of SAP for up
+to eight days (SAL-ORD-2026-00165 from 18 Nov: a customer with no
+`custom_bp_code`; 00168, 00176, 00179: the old solution `I-14068`/`I-14069`,
+which the phone saved with no litres). The user's rule: an approved order
+reaches SAP at once. The Server Script `manna_sap_ready_on_approval`
+(`app/server/sap_ready_on_approval.py`, Before Save) now refuses the step into
+`PO Approved - Ready for SAP` or `Pending Final Approval` of a Manna Treads
+order SAP does not have yet, naming each reason, for whatever PASS M would
+refuse that ERPNext can see: no customer code, a line with no item or the
+same item twice, an `I-` item (the September catalogue SAP never had), no
+kilos on a non-roll line (litres for solution), no rolls on a roll line, no
+price. `shared/fixtures/sap_ready_on_approval.json` pins it. What only SAP
+knows - the customer's name equal to SAP's CardName, the item under the same
+name in Manna Treads - still shows up as the sync's error afterwards. System
+Manager is let through. Fixing an order that was refused after approval still
+means clearing `custom_mt_sync_error` and raising the sync
+(`manna_sap_order_request_sync`), as was done for those four that day.
+
 **Not handled yet:** an order edited, rejected or cancelled in ERPNext after
 its Manna Treads orders were made. They are not changed or cancelled in SAP.
 
