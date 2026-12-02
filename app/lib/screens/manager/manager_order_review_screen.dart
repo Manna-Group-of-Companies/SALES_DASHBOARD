@@ -188,8 +188,15 @@ class _ManagerOrderReviewScreenState extends State<ManagerOrderReviewScreen> {
   /// Since 17 Nov 2026 the server's route decides (payment_commitment.json):
   /// only 'gm' needs the GM; an order that needs a commitment the manager
   /// approves with one. Until the route is read, the old reading holds.
+  /// An order already with the GM stays the GM's until the server says the
+  /// reason has gone - never handed back on the phone's own reading.
   bool get _escalates =>
-      !_isLead && (_route != null ? '${_route!['route']}' == 'gm' : (_overLimit || _pastTerms));
+      !_isLead &&
+      (_route != null
+          ? '${_route!['route']}' == 'gm'
+          : ('${_order['custom_po_status'] ?? ''}'.trim() == 'Pending GM Approval' ||
+              _overLimit ||
+              _pastTerms));
 
   /// The manager may approve, but only with a payment commitment of at most
   /// 10 days.
@@ -1099,6 +1106,23 @@ class _ManagerOrderReviewScreenState extends State<ManagerOrderReviewScreen> {
               borderRadius: BorderRadius.circular(6)),
           child: const Text('Needs GM approval for credit.',
               style: TextStyle(fontSize: 12.5, color: Colors.deepOrange)),
+        ),
+      // Sent to the GM, but the server's route no longer needs the GM: SAP's
+      // figures cleared since, or an old build escalated it on an old rule.
+      if (acts.approve &&
+          '${_order['custom_po_status'] ?? ''}'.trim() == 'Pending GM Approval')
+        Container(
+          width: double.infinity,
+          margin: const EdgeInsets.only(bottom: 8),
+          padding: const EdgeInsets.all(8),
+          decoration: BoxDecoration(
+              color: const Color(0xFFE3F2FD),
+              borderRadius: BorderRadius.circular(6)),
+          child: const Text(
+              "Sent to the GM, but on SAP's latest figures this order is within "
+              'your authority. You may approve it yourself; the GM can still '
+              'decide it too.',
+              style: TextStyle(fontSize: 12.5)),
         ),
       // Back from the GM, approved: said plainly, because the push is now the
       // sales manager's and the GM's name is what they are acting on.

@@ -410,7 +410,13 @@ export function OrderDetailPage() {
   // payment terms (11 Oct 2026). The two reasons are told apart for display.
   // Since 17 Nov 2026 the server's route decides: only 'gm' takes Approve
   // away; until it has answered, the old reading holds (needs the GM).
-  const overLimit = route ? route.route === 'gm' : order ? creditEscalates(customerRow, order.total) : false;
+  // An order already with the GM stays the GM's until the server says the
+  // reason has gone - never handed back on the page's own reading.
+  const overLimit = route
+    ? route.route === 'gm'
+    : order
+      ? (order.poStatus ?? '').trim() === PO_STATUS.pendingGm || creditEscalates(customerRow, order.total)
+      : false;
   const why = order ? escalationOf(customerRow, order.total) : { overLimit: false, pastTerms: false };
   const whyText = order ? escalationReason(customerRow, order.total) : '';
 
@@ -420,7 +426,8 @@ export function OrderDetailPage() {
   /*
    * What this login may do, from the same rule `Api.sales.decideOrder`
    * re-checks. A sales manager meeting an over-limit order gets Send to GM
-   * and Reject — never Approve — and once it is with the GM, only a comment.
+   * and Reject — never Approve — and once it is with the GM, only a comment,
+   * unless the reason has cleared since, when Approve comes back.
    */
   const acts = orderActions(role, order?.poStatus, overLimit);
   const withGm = (order?.poStatus ?? '').trim() === PO_STATUS.pendingGm;
@@ -1042,6 +1049,14 @@ export function OrderDetailPage() {
             </div>
           ) : (
             <Card title="Decision" className="mt-16">
+              {withGm && acts.approve && (
+                <div className="decide__warn">
+                  <Alert tone="info" title="Sent to the GM, but no longer needs the GM">
+                    On SAP&apos;s latest figures this order is within your authority. You may approve it
+                    yourself; the GM can still decide it too.
+                  </Alert>
+                </div>
+              )}
               {acts.approve && needsCommitment && route && (
                 <>
                   <div className="decide__warn">

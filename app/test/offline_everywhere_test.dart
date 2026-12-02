@@ -260,7 +260,7 @@ void main() {
   });
 
   group('Writes with no signal', () {
-    void approvable({String status = 'Pending Approval'}) {
+    void approvable({String status = 'Pending Approval', String route = 'manager'}) {
       server.routes['GET /api/resource/Sales Order/SO-1'] = (_) => {
             'data': {
               'name': 'SO-1',
@@ -274,9 +274,9 @@ void main() {
             'data': {'name': 'C-1'}
           };
       // Since 17 Nov 2026 the server decides where an order goes (the
-      // payment commitment ladder): this one is an ordinary approval.
+      // payment commitment ladder): by default an ordinary approval.
       server.routes['POST /api/method/manna_payment_commitment'] = (_) => {
-            'message': {'route': 'manager', 'needs': {'needs': false}, 'gm_lock': false}
+            'message': {'route': route, 'needs': {'needs': route != 'manager'}, 'gm_lock': false}
           };
       server.routes['PUT /api/resource/Sales Order/SO-1'] = (o) => {
             'data': {'name': 'SO-1', ..._body(o)}
@@ -331,8 +331,9 @@ void main() {
       server.down = true;
       await Api.approveSalesOrderPO('SO-1', true);
 
-      // Meanwhile the order was sent to the GM from the dashboard.
-      approvable(status: 'Pending GM Approval');
+      // Meanwhile the customer went past the limit and the order was sent
+      // to the GM from the dashboard.
+      approvable(status: 'Pending GM Approval', route: 'gm');
       server.down = false;
       final r = await Outbox.flush(Api.sendOutboxItem, auto: true);
 
@@ -343,6 +344,23 @@ void main() {
       expect(server.writes, isNot(contains('PUT /api/resource/Sales Order/SO-1')));
     });
 
+    test('an approval of an order with the GM that no longer needs the GM goes through when sent',
+        () async {
+      // SAL-ORD-2026-00189, 2 Dec 2026: sent to the GM by an old build while
+      // the server's route said the Manager. The Manager may approve it.
+      Session.I.managedTeam = 'Saneesh';
+      approvable(status: 'Pending GM Approval');
+      await Api.getOrder('SO-1');
+      await Api.getCustomerDoc('C-1');
+      server.down = true;
+      await Api.approveSalesOrderPO('SO-1', true);
+      server.down = false;
+      final r = await Outbox.flush(Api.sendOutboxItem, auto: true);
+
+      expect(r.sent, 1);
+      expect(server.writes, contains('PUT /api/resource/Sales Order/SO-1'));
+    });
+
     test('a refused approval no longer shows as approved', () async {
       Session.I.managedTeam = 'Saneesh';
       approvable();
@@ -350,7 +368,7 @@ void main() {
       await Api.getCustomerDoc('C-1');
       server.down = true;
       await Api.approveSalesOrderPO('SO-1', true);
-      approvable(status: 'Pending GM Approval');
+      approvable(status: 'Pending GM Approval', route: 'gm');
       server.down = false;
       await Outbox.flush(Api.sendOutboxItem, auto: true);
 

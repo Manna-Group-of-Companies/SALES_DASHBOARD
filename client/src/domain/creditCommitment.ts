@@ -110,6 +110,13 @@ const NONE: OrderActions = {
  * though they may still add what they know. Once the GM has approved, their
  * one move is Push to SAP: refusing what the GM approved is the GM's call.
  *
+ * Unless the reason has gone: an order with the GM whose customer no longer
+ * needs the GM (`overLimit` false — SAP's figures cleared since, or an old
+ * build escalated it on the pre-17-Nov rule) may be approved by the sales
+ * manager. Only approved; rejecting what was
+ * escalated stays the GM's. SAL-ORD-2026-00189 waited on the GM for nothing,
+ * 2 Dec 2026.
+ *
  * The GM approves the credit on anything not yet decided — including an order
  * they trimmed back inside the limit, since it was escalated to them — and
  * never pushes to SAP. Until the sales manager pushes, the GM may still
@@ -148,7 +155,7 @@ export function orderActions(
   }
 
   if (gmApproved) return { ...NONE, approve: true, comment: true };
-  if (s === PO_STATUS.pendingGm) return { ...NONE, comment: true };
+  if (s === PO_STATUS.pendingGm) return { ...NONE, approve: !overLimit, comment: true };
   return { ...NONE, approve: !overLimit, escalate: overLimit, reject, comment: true };
 }
 

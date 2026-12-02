@@ -783,6 +783,17 @@ order sync, the same as the Manager's push. The GM's plain Approve still
 hands the order back to the Manager. Both apps; decision `gmPush` on the
 dashboard, `push: true` on the phone's `gm_approve` outbox kind.
 
+### With the GM, but no longer the GM's: the Manager may approve (2 Dec 2026)
+
+An order at 'Pending GM Approval' whose route is no longer `gm` (SAP's
+figures cleared since, or an old build escalated it on the pre-17-Nov rule)
+gives the Manager **Approve & Push to SAP** again, with a commitment when the
+route is `manager_commitment`. Only approve: rejecting what was escalated
+stays the GM's. Until the route has answered, an order with the GM stays the
+GM's. `credit_commitment.json` pins it; the Sales Order backstop already
+allowed it (it judges the route, not the status). Both apps. SAL-ORD-2026-00189
+(Rollex) was escalated at 12:51 while within the limit and 26 days past terms.
+
 ## Vulcanizing solution: litres as the line's weight (20 Nov 2026)
 
 `custom_total_weight` is a line's quantity in SAP's unit: kilos for tread

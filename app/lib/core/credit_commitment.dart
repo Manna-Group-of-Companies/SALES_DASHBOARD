@@ -144,7 +144,13 @@ OrderActions orderActions({
   }
 
   if (gmApproved) return const OrderActions(approve: true, comment: true);
-  if (s == 'Pending GM Approval') return const OrderActions(comment: true);
+  // Unless the reason has gone (SAP's figures cleared since, or an old build
+  // escalated it on the pre-17-Nov rule): then the sales manager may approve it. Only approve - rejecting what was
+  // escalated stays the GM's. SAL-ORD-2026-00189 waited on the GM for
+  // nothing, 2 Dec 2026.
+  if (s == 'Pending GM Approval') {
+    return OrderActions(approve: !overLimit, comment: true);
+  }
   return OrderActions(
       approve: !overLimit, escalate: overLimit, reject: reject, comment: true);
 }
