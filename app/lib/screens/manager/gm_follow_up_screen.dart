@@ -23,6 +23,7 @@ import 'package:manna_field_sales/screens/manager/manager_ui.dart';
 import 'package:manna_field_sales/services/api.dart';
 import 'package:manna_field_sales/core/order_track.dart';
 import 'package:manna_field_sales/core/pick_list.dart';
+import 'package:manna_field_sales/core/sap_sent.dart' show sapNumbersOf;
 import 'package:manna_field_sales/widgets/order_track_view.dart';
 
 /// Every order to follow up, each with its SAP track (2 Dec 2026), as the
@@ -120,9 +121,11 @@ class _GMFollowUpScreenState extends State<GMFollowUpScreen> {
             if (_filter != 'all' && x.bucket != _filter) return false;
             if (q.isEmpty) return true;
             final o = x.f['order'] as Map;
+            // Either company's SAP number finds the order, as on the dashboard.
             return [
               o['name'],
               o['custom_sap_sales_order'],
+              o['custom_mt_sales_order'],
               o['customer_name'],
               o['custom_sales_person'],
             ].any((v) => textOf(v).toLowerCase().contains(q));
@@ -230,8 +233,7 @@ class _FollowUpCard extends StatelessWidget {
         ? textOf(answers.last['comment'])
         : (c == null ? '' : textOf(c['response']));
     final p = followUpProgress(o);
-    final sap = textOf(o['custom_sap_sales_order']);
-    final mt = textOf(o['custom_mt_sales_order']);
+    final sap = sapNumbersOf(o);
 
     return Panel(
       onTap: onTap,
@@ -248,14 +250,13 @@ class _FollowUpCard extends StatelessWidget {
             '${textOf(o['custom_sales_person'])} · ${money(numOf(o['grand_total']))}',
             style: const TextStyle(fontSize: 12, color: kMuted)),
         const SizedBox(height: 4),
-        // SAP's number once SAP has it: the one the factory, the delivery
-        // note and the invoice carry.
+        // SAP's numbers once SAP has the order, both companies' and labelled
+        // as on every other order list (26 Nov 2026): the ones the factory,
+        // the delivery note and the invoice carry.
         Text(
             sap.isNotEmpty
-                ? 'SAP $sap · ${o['name']}'
-                : mt.isNotEmpty
-                    ? 'Manna Treads SAP $mt · ${o['name']}'
-                    : 'Not in SAP · ${o['name']}',
+                ? '$sap · ${o['name']}'
+                : 'Not in SAP · ${o['name']}',
             style: const TextStyle(fontSize: 12)),
         if (textOf(o['custom_sap_invoice']).isNotEmpty)
           Text(
