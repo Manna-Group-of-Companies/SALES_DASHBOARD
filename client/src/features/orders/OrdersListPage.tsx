@@ -48,6 +48,7 @@ import { Alert, Badge, Empty, Input, Select } from '@/components/ui';
 import { money } from '@/components/common/format';
 import { StatusPill, CompletionTick } from '@/components/common/StatusPill';
 import { RefreshButton } from '@/components/common/RefreshButton';
+import { SapSentLine } from '@/components/common/SapSentLine';
 import { ExportButton } from '@/features/reports/ExportButton';
 import { OrderTrackLine, trackOf, usePickListsByOrder } from './OrderTrack';
 import { responsibleText } from '@/domain/orderTrack';
@@ -55,6 +56,7 @@ import '@/components/layout/layout.css';
 import '@/features/hr/attendance.css';
 import '@/components/common/status.css';
 import './orders.css';
+import { sapNumbersOf } from '@/domain/sapSent';
 
 /** A Sales Order and a Lead Order flattened onto one shape for the list. */
 interface Row {
@@ -73,6 +75,11 @@ interface Row {
   sapSalesOrder?: string;
   /** SAP's own status, so a cancelled order stops reading as approved. */
   sapSalesOrderStatus?: string;
+  /** Manna Treads SAP's number, and the GM's stamp: for the Sent to SAP line. */
+  mtSalesOrder?: string;
+  gmApprovedBy?: string;
+  /** B1iF's order status, for the SAP status badge. */
+  sapOrderStatus?: string;
   /** Which of the four filter buckets this row is in. See `orderBucket`. */
   bucket: OrderBucket;
   /** The customer, for their outstanding; empty on a lead. */
@@ -243,6 +250,9 @@ export function OrdersListPage() {
         undecided: awaitingManager(o.poStatus),
         sapSalesOrder: o.sapSalesOrder,
         sapSalesOrderStatus: o.sapSalesOrderStatus,
+        mtSalesOrder: o.mtSalesOrder,
+        gmApprovedBy: o.gmApprovedBy,
+        sapOrderStatus: o.sapOrderStatus,
         customer: o.customer,
         // The two doctypes disagree on what approved means, so each passes its
         // own answer — see `orderBucket`.
@@ -476,9 +486,9 @@ export function OrdersListPage() {
                     is the one a rep is asked about. The ERPNext name stays for
                     support to find the document by.
                   */}
-                  {r.sapSalesOrder ? (
+                  {sapNumbersOf(r) ? (
                     <>
-                      <b className="mono">SAP {r.sapSalesOrder}</b>{' '}
+                      <b className="mono">{sapNumbersOf(r)}</b>{' '}
                       <span className="dim">({r.id})</span>
                     </>
                   ) : (
@@ -489,6 +499,22 @@ export function OrdersListPage() {
                     <> · Outstanding {money(owed[r.customer], 0)}</>
                   )}
                 </div>
+
+                {r.kind === 'sales' && (
+                  <SapSentLine
+                    compact
+                    numbers={false}
+                    className="ordrow__meta"
+                    order={{
+                      poStatus: r.status,
+                      gmApprovedBy: r.gmApprovedBy,
+                      mtSalesOrder: r.mtSalesOrder,
+                      sapSalesOrder: r.sapSalesOrder,
+                      sapOrderStatus: r.sapOrderStatus,
+                      sapSalesOrderStatus: r.sapSalesOrderStatus,
+                    }}
+                  />
+                )}
 
                 <div className="ordrow__status">
                   {/*

@@ -99,7 +99,8 @@ void main() {
       ),
     ));
     expect(t.takeException(), isNull);
-    expect(find.text('SAP 485 · Amjad Pr · 11 Oct'), findsOneWidget);
+    expect(find.text('Hi-Tech SO 485 · SAL-ORD-2026-00155 · Amjad Pr · 11 Oct'),
+        findsOneWidget);
   });
 
   // The card said "Not in SAP yet" and "Pending Manager Approval" over a track
@@ -147,27 +148,33 @@ void main() {
       expect(s.why, isNull);
     });
 
-    testWidgets("an order Hi-Tech's SAP has not got shows its ERPNext name, never 'Not in SAP yet'",
+    // SAP's numbers lead, both companies' (26 Nov 2026), and the ERPNext name
+    // always follows (27 Nov 2026), as on the dashboard's Team Orders, which
+    // never says "Not in SAP yet": an order only Manna Treads' SAP held used
+    // to read that way.
+    testWidgets("an order Hi-Tech's SAP has not got shows the numbers SAP has and its ERPNext name, never 'Not in SAP yet'",
         (t) async {
+      Map<String, dynamic> order(String name, {String mt = ''}) => {
+            'name': name,
+            'customer': 'Rollex',
+            'custom_sales_person': 'Amjad Pr',
+            'grand_total': 1000,
+            'transaction_date': '2026-11-23',
+            'custom_po_status': 'Pending Approval',
+            'custom_mt_sales_order': mt,
+          };
       await t.pumpWidget(MaterialApp(
         home: Scaffold(
           body: ListView(children: [
-            OrderCard(
-              order: const {
-                'name': 'SAL-ORD-2026-00172',
-                'customer': 'Rollex',
-                'custom_sales_person': 'Amjad Pr',
-                'grand_total': 1000,
-                'transaction_date': '2026-11-23',
-                'custom_po_status': 'Pending Approval',
-                'custom_mt_sales_order': '591',
-              },
-              onTap: () {},
-            ),
+            OrderCard(order: order('SAL-ORD-2026-00172', mt: '591'), onTap: () {}),
+            OrderCard(order: order('SAL-ORD-2026-00173'), onTap: () {}),
           ]),
         ),
       ));
-      expect(find.text('SAL-ORD-2026-00172 · Amjad Pr · 23 Nov'), findsOneWidget);
+      expect(
+          find.text('Manna Treads SO 591 · SAL-ORD-2026-00172 · Amjad Pr · 23 Nov'),
+          findsOneWidget);
+      expect(find.text('SAL-ORD-2026-00173 · Amjad Pr · 23 Nov'), findsOneWidget);
       expect(find.textContaining('Not in SAP'), findsNothing);
     });
   });

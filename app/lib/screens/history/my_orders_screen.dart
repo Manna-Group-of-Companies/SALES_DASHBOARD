@@ -11,6 +11,8 @@ import 'package:manna_field_sales/services/api.dart';
 import 'package:manna_field_sales/widgets/history_list.dart';
 import 'package:manna_field_sales/widgets/order_complete_tick.dart';
 import 'package:manna_field_sales/widgets/gm_status.dart';
+import 'package:manna_field_sales/core/sap_sent.dart';
+import 'package:manna_field_sales/widgets/sap_sent_chips.dart';
 
 class MyOrdersScreen extends StatelessWidget {
   const MyOrdersScreen({super.key});
@@ -78,7 +80,10 @@ class MyOrdersScreen extends StatelessWidget {
           statusLine = 'Lead order  ·  ${r['status'] ?? ''}';
         } else {
           final po = '${r['custom_po_status'] ?? '—'}';
-          final approved = po == 'PO Approved - Ready for SAP';
+          // An order SAP already has reads as approved even while ERPNext
+          // still waits for an approver (the user, 27 Nov 2026).
+          final approved = po == 'PO Approved - Ready for SAP' ||
+              SapSent.fromOrder(r).sent;
           /*
            * Once approved, the order is SAP's to report.
            *
@@ -120,7 +125,12 @@ class MyOrdersScreen extends StatelessWidget {
          * empty row — an order waiting to be picked up looks the same as one
          * that failed to push, and only the error below distinguishes them.
          */
-        final sapLine = isLead ? null : sapSummary(SapOrderState.fromOrder(r));
+        // The invoice only: both SAP numbers are on the chips below.
+        final sapLine = isLead
+            ? null
+            : sapSummary(SapOrderState(
+                invoice: r['custom_sap_invoice'] as String?,
+                invoiceDate: r['custom_sap_invoice_date'] as String?));
         final sapErr =
             isLead ? '' : '${r['custom_sap_sync_error'] ?? ''}'.trim();
 
@@ -129,7 +139,9 @@ class MyOrdersScreen extends StatelessWidget {
               color: isLead ? const Color(0xFF5C6BC0) : null),
           title: Row(children: [
             Expanded(child: Text(r['customer'] ?? r['name'])),
-            if (!isLead)
+            // Not once SAP has it: "With manager" on an order already in SAP
+            // read as still waiting (27 Nov 2026); it reads Manager Approved.
+            if (!isLead && !SapSent.fromOrder(r).sent)
               GmPill(
                   poStatus: '${r['custom_po_status'] ?? ''}',
                   commitment: r['custom_credit_commitment']),
@@ -138,14 +150,26 @@ class MyOrdersScreen extends StatelessWidget {
             // "not finished" rather than "not applicable".
             if (!isLead) OrderCompleteTick(order: r, compact: true),
           ]),
-          subtitle: Text('${r['transaction_date'] ?? ''}$ddText\n$statusLine'
-              '${combined.isEmpty ? '' : '\nIn a week order'}'
-              // The delivery is what a rep repeats to a customer, so it gets
-              // its own line rather than being run into the status.
-              '${sapLine == null ? '' : '\n$sapLine'}'
-              // A failed push reads exactly like an order not yet picked up.
-              // Saying which is the whole point of keeping the error.
-              '${sapErr.isEmpty ? '' : '\nSAP: $sapErr'}'),
+          subtitle: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              // The ERPNext number first (the user, 27 Nov 2026): SAP's
+              // numbers restart every year - Manna Treads SO 595 exists four
+              // times - and the sync puts this one in SAP's Customer Ref. No.,
+              // so it finds the exact order in both.
+              Text('${r['name'] ?? ''}  ·  ${r['transaction_date'] ?? ''}$ddText\n$statusLine'
+                  '${combined.isEmpty ? '' : '\nIn a week order'}'
+                  // The delivery is what a rep repeats to a customer, so it
+                  // gets its own line rather than being run into the status.
+                  '${sapLine == null ? '' : '\n$sapLine'}'
+                  // A failed push reads exactly like an order not yet picked
+                  // up. Saying which is the whole point of keeping the error.
+                  '${sapErr.isEmpty ? '' : '\nSAP: $sapErr'}'),
+              // Sent to SAP, who approved it, SAP's numbers (26 Nov 2026).
+              if (!isLead) SapSentChips(order: r),
+            ],
+          ),
           isThreeLine: true,
           trailing: const Icon(Icons.chevron_right),
           onTap: () {

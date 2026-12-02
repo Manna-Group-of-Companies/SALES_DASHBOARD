@@ -22,7 +22,9 @@ import 'package:manna_field_sales/screens/manager/manager_ui.dart';
 import 'package:manna_field_sales/services/api.dart';
 import 'package:manna_field_sales/core/order_track.dart';
 import 'package:manna_field_sales/widgets/order_track_view.dart';
+import 'package:manna_field_sales/widgets/sap_sent_chips.dart';
 import 'package:manna_field_sales/widgets/sync_all_button.dart';
+import 'package:manna_field_sales/core/sap_sent.dart';
 
 /// A Monday-to-Sunday window, with a label a human recognises.
 class _Week {
@@ -141,7 +143,7 @@ class OrderCard extends StatelessWidget {
     final r = order;
     final (pill, tone) = orderPill(r);
     final approved = bucketOf(r) == OrderBucket.approved;
-    final sapNo = textOf(r['custom_sap_sales_order']);
+    final sapNo = sapNumbersOf(r);
     final production = orderProgress(
         SapOrderState.fromOrder(r), r['custom_production_status']);
     final finish = textOf(r['custom_production_finish_date']);
@@ -166,11 +168,13 @@ class OrderCard extends StatelessWidget {
         const SizedBox(height: 4),
         Text(
             [
-              // Hi-Tech's SAP number once it has one, else the ERPNext name,
-              // as the dashboard's Team Orders. Never "Not in SAP yet": that
-              // was false for an order only Manna Treads' SAP holds, and the
-              // track line below says where it stands.
-              if (sapNo.isNotEmpty) 'SAP $sapNo' else textOf(r['name']),
+              // Both companies' SAP numbers once SAP has the order (26 Nov
+              // 2026), then the ERPNext name: SAP's numbers restart every
+              // year, and SAP keeps this one as its Customer Ref. No. (27 Nov
+              // 2026). No "Not in SAP yet", as on the dashboard's Team
+              // Orders: the chips and the track line below say where it is.
+              if (sapNo.isNotEmpty) sapNo,
+              textOf(r['name']),
               textOf(r['custom_sales_person']),
               shortDate(r['transaction_date']),
               if (r['_outstanding'] is num) 'Outstanding ${money(numOf(r['_outstanding']))}',
@@ -197,9 +201,12 @@ class OrderCard extends StatelessWidget {
           const Spacer(),
           if (trailingNote != null) trailingNote!,
         ]),
-        // Where it stands in SAP and who acts next (2 Dec 2026), as the
-        // dashboard's Team Orders shows it. Only on a row read with the SAP
-        // fields; see attachTracks.
+        // Sent to SAP and who approved it (26 Nov 2026); the numbers are in
+        // the line above.
+        if (r['is_lead'] != true) SapSentChips(order: r, showNumbers: false),
+        // Where it stands in SAP and who acts next (2 Dec 2026), under the
+        // same chips, as the dashboard's Team Orders shows it. Only on a row
+        // read with the SAP fields; see attachTracks.
         if (r['_track'] is OrderTrack) ...[
           const Divider(height: 18),
           OrderTrackLine(

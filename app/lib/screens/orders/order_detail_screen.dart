@@ -2,7 +2,6 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
-import 'package:manna_field_sales/core/delivery_mode.dart';
 import 'package:manna_field_sales/core/credit.dart';
 import 'package:manna_field_sales/core/credit_condition.dart';
 import 'package:manna_field_sales/core/errors.dart';
@@ -20,6 +19,8 @@ import 'package:manna_field_sales/models/order_ref.dart';
 import 'package:manna_field_sales/models/product_category.dart';
 import 'package:manna_field_sales/services/api.dart';
 import 'package:manna_field_sales/widgets/gm_status.dart';
+import 'package:manna_field_sales/core/sap_sent.dart';
+import 'package:manna_field_sales/widgets/sap_sent_chips.dart';
 
 class OrderDetailScreen extends StatefulWidget {
   final String orderName;
@@ -637,17 +638,8 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
   /// has been issued four times in this company, twice in 2024 alone — so it is
   /// unique only alongside those, while the ERPNext name must be unique for
   /// ever.
-  Widget _title() {
-    final sap = '${_order['custom_sap_sales_order'] ?? ''}'.trim();
-    if (sap.isEmpty || sap == 'null') return const Text('Order');
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Text('Order $sap'),
-      ],
-    );
-  }
+  Widget _title() => SapOrderTitle(order: _order);
+
 
   @override
   Widget build(BuildContext context) {
@@ -701,7 +693,13 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
             _itemsCard(items),
             _statusRow('Order placed', _placedAt),
             _statusRow('Proforma', pf),
-            if (approvalTicks(po, _order['custom_manager_seen_on']) case final t?)
+            // In SAP while ERPNext still waits: Manager Approved, not the
+            // "waiting" ticks (27 Nov 2026).
+            if (SapSent.fromOrder(_order).sent &&
+                SapSent.fromOrder(_order).approvedBy.isNotEmpty &&
+                po != 'PO Approved - Ready for SAP')
+              _statusRow('Approval', SapSent.fromOrder(_order).approvedBy)
+            else if (approvalTicks(po, _order['custom_manager_seen_on']) case final t?)
               Padding(
                 padding: const EdgeInsets.symmetric(vertical: 4),
                 child: Row(
@@ -715,16 +713,14 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
             else
               _statusRow('Approval',
                   orderApprovalLabel(po, SapOrderState.fromOrder(_order))),
+            // Sent to SAP, who approved it, SAP's numbers (26 Nov 2026).
+            SapSentChips(order: _order),
             _followUpCard(),
             TemporaryCreditStrip(orderName: widget.orderName),
             if (ratesLocked(_order)) _statusRow('Rates', 'Locked by manager'),
             if ('${_order['delivery_date'] ?? ''}'.isNotEmpty &&
                 '${_order['delivery_date']}' != 'null')
               _statusRow('Required delivery', '${_order['delivery_date']}'),
-            if (transportModeOf(_order[kFieldTransportMode]) case final t?)
-              _statusRow('Mode of delivery', t),
-            if (deliveryModeOf(_order[kFieldDeliveryMode]) case final m?)
-              _statusRow('Freight', deliveryModeLabel(m)),
             // Production can move the date, and the rep is the one who has to
             // tell the customer. Showing only the new date would hide that
             // anything happened.

@@ -851,7 +851,11 @@ class Api {
         '"custom_rate_approved","custom_production_status",'
         '"custom_production_finish_date","custom_proforma_status",'
         '"custom_combined_order","custom_sap_sales_order",'
-        '"custom_sap_sales_order_status","custom_sap_invoice"';
+        '"custom_sap_sales_order_status","custom_sap_invoice",'
+        // The SAP chips on every card read these three (core/sap_sent.dart),
+        // so they stay in the read that leaves the track's fields out.
+        '"custom_mt_sales_order","custom_gm_approved_by",'
+        '"custom_sap_order_status"';
     final results = await Future.wait([
       _withTrackFields(
           (extra) => _list('Sales Order',
@@ -893,6 +897,27 @@ class Api {
     return rows;
   }
 
+  /// Orders changed in the last week, for telling a sales manager or the GM
+  /// which reached SAP (26 Nov 2026; `sapSentNews`). The team's for a
+  /// manager, every one for the GM; a manager whose team is unknown reads
+  /// nothing, never everyone. The sync's write-back of the SAP number is a
+  /// change, so a week of `modified` holds every order that could be news.
+  static Future<List<Map<String, dynamic>>> getSentToSapCandidates() async {
+    final gm = Session.I.isGM;
+    final team = Session.I.teamReps;
+    if (!gm && team.isEmpty) return [];
+    final since = DateTime.now().subtract(const Duration(days: 7));
+    final day = since.toIso8601String().substring(0, 10);
+    return _list('Sales Order',
+        fields: '["name","customer","customer_name","custom_sales_person",'
+            '"custom_po_status","custom_gm_approved_by",'
+            '"custom_mt_sales_order","custom_sap_sales_order"]',
+        filters: '[["modified",">=","$day 00:00:00"],["docstatus","<",2]'
+            '${gm ? '' : ',["custom_sales_person","in",${_inList(team)}]'}]',
+        orderBy: 'modified desc',
+        limit: 500);
+  }
+
   /// Every order waiting on this manager, of either kind and from any week.
   ///
   /// The manager workspace's home summarises this. Team Orders shows a week
@@ -907,7 +932,8 @@ class Api {
       _list('Sales Order',
           fields: '["name","customer","custom_sales_person","grand_total",'
               '"transaction_date","custom_po_status","custom_sap_sales_order",'
-              '"custom_sap_sales_order_status","creation"]',
+              '"custom_sap_sales_order_status","creation",'
+              '"custom_mt_sales_order","custom_gm_approved_by"]',
           filters: '[["custom_po_status","in",$waiting],'
               '["custom_sales_person","in",${_inList(team)}],'
               '["docstatus","<",2]]',
@@ -2704,7 +2730,8 @@ class Api {
       _list('Sales Order',
           fields: '["name","customer","grand_total","transaction_date",'
               '"delivery_date","custom_po_status","custom_sales_person",'
-              '"custom_sap_sales_order","custom_sap_invoice","docstatus"]',
+              '"custom_sap_sales_order","custom_sap_invoice","docstatus",'
+              '"custom_mt_sales_order"]',
           filters: '[["customer","=",${jsonEncode(customer)}],["docstatus","!=",2]]',
           orderBy: 'transaction_date desc',
           limit: 20);
@@ -2724,6 +2751,12 @@ class Api {
                     '"custom_sap_sales_order",'
                     '"custom_sap_invoice","custom_sap_invoice_date",'
                     '"custom_sap_synced_at","custom_sap_sync_error",'
+                    // Manna Treads' number and the GM's stamp, for the Sent to SAP
+                    // chips (core/sap_sent.dart). Both fields exist on the site.
+                    '"custom_mt_sales_order","custom_gm_approved_by",'
+                    // Where it is in SAP, for the SAP status chip (26 Nov
+                    // 2026). Both exist on the site.
+                    '"custom_sap_order_status","custom_sap_sales_order_status",'
                     // Over the credit limit: the list says whose desk it is on.
                     '"custom_credit_commitment"]',
                 filters: _mineFilter('custom_sales_person'),
@@ -3914,6 +3947,47 @@ class Api {
                   '["name","customer","amount","mode_of_payment","collection_date"]',
               filters: _mineFilter(),
               limit: 50));
+
+  // -------- What SAP says is to collect (27 Nov 2026) --------
+  //
+  // Manna Treads' A/R invoices and incoming payments, mirrored by B1iF into
+  // `SAP Invoice` and `SAP Payment` (sap-b1if/erpnext/manna_sap_invoices.py,
+  // manna_sap_payments.py). Read-only here; Sales User may read both.
+
+  static const _sapInvoiceFields =
+      '["name","customer","invoice_no","posting_date","due_date","total",'
+      '"paid","balance","status"]';
+
+  /// The open invoices of [customers] - what is left to collect.
+  static Future<List<Map<String, dynamic>>> getOpenSapInvoices(
+      List<String> customers) async {
+    if (customers.isEmpty) return const [];
+    return _list('SAP Invoice',
+        fields: _sapInvoiceFields,
+        filters: '[["customer","in",${_inList(customers)}],'
+            '["status","=","Open"]]',
+        orderBy: 'due_date asc',
+        limit: 500);
+  }
+
+  /// One customer's invoices, newest first, open and closed.
+  static Future<List<Map<String, dynamic>>> getSapInvoicesFor(
+          String customer) =>
+      _list('SAP Invoice',
+          fields: _sapInvoiceFields,
+          filters: '[["customer","=",${jsonEncode(customer)}]]',
+          orderBy: 'posting_date desc',
+          limit: 30);
+
+  /// One customer's payments received in SAP, newest first.
+  static Future<List<Map<String, dynamic>>> getSapPaymentsFor(
+          String customer) =>
+      _list('SAP Payment',
+          fields: '["name","payment_no","posting_date","amount","mode",'
+              '"status","invoices"]',
+          filters: '[["customer","=",${jsonEncode(customer)}]]',
+          orderBy: 'posting_date desc',
+          limit: 20);
 
   /// The ERPNext Company this rep's orders belong to.
   ///
@@ -7230,7 +7304,8 @@ class Api {
             '"delivery_date","custom_sales_person","custom_production_status",'
             '"custom_production_finish_date","custom_changed_after_approval",'
             '"custom_sap_sales_order","custom_sap_sales_order_status",'
-            '"custom_sap_invoice","custom_sap_invoice_date"]',
+            '"custom_sap_invoice","custom_sap_invoice_date",'
+            '"custom_mt_sales_order"]',
         filters:
             '[["custom_company","=","$unit"],["custom_po_status","=","PO Approved - Ready for SAP"]]',
         orderBy: 'transaction_date desc',
@@ -7368,7 +7443,8 @@ class Api {
           // order; without it every row would fall back to the in-app status.
           fields: '["name","customer","customer_name","transaction_date",'
               '"grand_total","custom_production_status","custom_sales_person",'
-              '"custom_sap_sales_order","custom_sap_invoice"]',
+              '"custom_sap_sales_order","custom_sap_invoice",'
+              '"custom_mt_sales_order"]',
           filters: '[["custom_combined_order","=","$name"]]',
           orderBy: 'transaction_date asc');
 

@@ -66,6 +66,7 @@ import 'package:manna_field_sales/services/location_service.dart';
 import 'package:manna_field_sales/services/trip_tracker.dart';
 import 'package:manna_field_sales/widgets/home_tile.dart';
 import 'package:manna_field_sales/widgets/trip_recording_indicator.dart';
+import 'package:manna_field_sales/widgets/sap_sent_news_card.dart';
 
 class HomeDashboard extends StatefulWidget {
   const HomeDashboard({super.key});
@@ -375,16 +376,16 @@ class _HomeDashboardState extends State<HomeDashboard>
   /// read with what the phone is holding laid over it, so a trip ended with
   /// no signal no longer counts.
   ///
-  /// Rounded towards letting the punch-out through when the trips cannot be
-  /// read at all — not even a kept copy: a rep refused a punch-out loses the
-  /// day's hours over a lookup, and the red old-trip card still says which
-  /// trip is open.
-  Future<List<RunningTrip>> _tripsBlockingPunchOut() async {
+  /// Null when they cannot be read at all, not even a kept copy, and this
+  /// phone is recording none: the punch-out is then held, not let through
+  /// (the user, 27 Nov 2026 - punch out only after End Trip, no way round
+  /// it). See `tripsWhenUnreadable`.
+  Future<List<RunningTrip>?> _tripsBlockingPunchOut() async {
     if (Session.I.salesPerson == null) return const [];
     try {
       return await Api.getActiveTrips();
     } catch (_) {
-      return const [];
+      return tripsWhenUnreadable(TripTracker.I.activeTrip.value);
     }
   }
 
@@ -430,6 +431,21 @@ class _HomeDashboardState extends State<HomeDashboard>
     final running = await _tripsBlockingPunchOut();
     if (!mounted) return;
     setState(() => _attBusy = false);
+    if (running == null) {
+      await showDialog<void>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('Punch out not done'),
+          content: const Text(kPunchOutTripsUnknown),
+          actions: [
+            FilledButton(
+                onPressed: () => Navigator.pop(ctx),
+                child: const Text('OK')),
+          ],
+        ),
+      );
+      return;
+    }
     if (running.isNotEmpty) return _refusePunchOut(running);
     final again = att['punch_out_time'] != null;
     // Never on one tap (13 Nov 2026): see punchOutQuestion. Asked before
@@ -973,6 +989,11 @@ class _HomeDashboardState extends State<HomeDashboard>
                 ),
               ),
             if (Session.I.isGM) const SizedBox(height: 16),
+            // Orders that reached SAP since the last look - the sales managers
+            // and the GM only, not reps (26 Nov 2026). Keyed on the refresh so
+            // every refresh of home looks again.
+            if (Session.I.isManager || Session.I.isGM)
+              SapSentNewsCard(key: ValueKey(_lastRefresh)),
             if (Session.I.isProductionManager)
               Card(
                 color: const Color(0xFF7C3AED),
