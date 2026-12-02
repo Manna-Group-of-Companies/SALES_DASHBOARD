@@ -12,3 +12,8 @@ GeneratedPluginRegistrant.java
 key.properties
 **/*.keystore
 **/*.jks
+
+# Firebase config for push notifications (the CMMS project, cmms-f172a).
+# Kept out of git like the CMMS app does; download it from the Firebase
+# console. Without it the app builds and simply does not ring.
+app/google-services.json

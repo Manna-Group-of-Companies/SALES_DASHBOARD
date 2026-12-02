@@ -40,6 +40,7 @@ import 'package:manna_field_sales/models/product_category.dart';
 import 'package:manna_field_sales/models/sap_rates.dart';
 import 'package:manna_field_sales/services/local_captures.dart';
 import 'package:manna_field_sales/services/net_cache.dart';
+import 'package:manna_field_sales/services/push_service.dart';
 import 'package:manna_field_sales/services/offline_cache.dart';
 import 'package:manna_field_sales/services/outbox.dart';
 import 'package:manna_field_sales/services/pending_orders.dart';
@@ -276,6 +277,8 @@ class Api {
   }
 
   static Future<void> logout() async {
+    // While the session still works: this phone stops ringing for this login.
+    await PushService.forgetThisPhone();
     _forgetUser();
     Session.I.reauthenticate = null;
     try {
@@ -1709,6 +1712,27 @@ class Api {
     try {
       await _pc({'action': 'seen'});
     } catch (_) {}
+  }
+
+  // -------- Push notifications (2 Dec 2026) --------
+  //
+  // Through the `manna_push_register` Server Script (app/server/
+  // push_register.py). See services/push_service.dart.
+
+  static Future<void> registerPushToken(String token, {String appVersion = ''}) async {
+    final r = await Session.I.dio.post('/api/method/manna_push_register', data: {
+      'action': 'register',
+      'token': token,
+      'platform': 'android',
+      'app_version': appVersion,
+    });
+    if (r.statusCode != 200) throw Exception(_frappeError(r));
+  }
+
+  static Future<void> unregisterPushToken(String token) async {
+    final r = await Session.I.dio.post('/api/method/manna_push_register',
+        data: {'action': 'unregister', 'token': token});
+    if (r.statusCode != 200) throw Exception(_frappeError(r));
   }
 
   // -------- Temporary credit extensions (16 Nov 2026) --------

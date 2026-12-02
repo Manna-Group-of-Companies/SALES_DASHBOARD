@@ -1,0 +1,40 @@
+{
+  "about": "Push notifications to the managers' and GM's phones (2 Dec 2026). One Manna Push Device per phone that asked for them, written only through the manna_push_register Server Script (push_register.py); manna_push_new_order (push_new_order.py) reads them when a rep raises an order and hands the message to the Cloudflare relay (client/functions/push/send.js), which holds the Firebase service account. The settings are System Manager's: the relay's address and the secret it checks.",
+  "doctypes": [
+    {
+      "doctype": "DocType",
+      "name": "Manna Push Device",
+      "module": "Selling",
+      "custom": 1,
+      "autoname": "hash",
+      "title_field": "user",
+      "fields": [
+        { "fieldname": "user", "label": "User", "fieldtype": "Link", "options": "User", "in_list_view": 1, "in_standard_filter": 1 },
+        { "fieldname": "token", "label": "Firebase Token", "fieldtype": "Data", "length": 512 },
+        { "fieldname": "platform", "label": "Platform", "fieldtype": "Data", "in_list_view": 1 },
+        { "fieldname": "app_version", "label": "App Version", "fieldtype": "Data", "in_list_view": 1 },
+        { "fieldname": "last_seen", "label": "Last Seen", "fieldtype": "Datetime", "in_list_view": 1 },
+        { "fieldname": "last_error", "label": "Last Error", "fieldtype": "Small Text", "read_only": 1 }
+      ],
+      "permissions": [
+        { "role": "System Manager", "read": 1, "write": 1, "create": 1, "delete": 1 }
+      ]
+    },
+    {
+      "doctype": "DocType",
+      "name": "Manna Push Settings",
+      "module": "Selling",
+      "custom": 1,
+      "issingle": 1,
+      "fields": [
+        { "fieldname": "enabled", "label": "Send push notifications", "fieldtype": "Check", "default": "0" },
+        { "fieldname": "relay_url", "label": "Relay URL", "fieldtype": "Data", "description": "https://sales-dashboard-cf5.pages.dev/push/send" },
+        { "fieldname": "relay_secret", "label": "Relay Secret", "fieldtype": "Data", "description": "The same value as PUSH_RELAY_SECRET in Cloudflare Pages. At least 32 characters." },
+        { "fieldname": "last_result", "label": "Last Result", "fieldtype": "Small Text", "read_only": 1 }
+      ],
+      "permissions": [
+        { "role": "System Manager", "read": 1, "write": 1 }
+      ]
+    }
+  ]
+}

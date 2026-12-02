@@ -48,7 +48,9 @@ import 'package:manna_field_sales/screens/trips/trip_detail_screen.dart';
 import 'package:manna_field_sales/screens/trips/trip_rates_screen.dart';
 import 'package:manna_field_sales/screens/trips/trips_screen.dart';
 import 'package:manna_field_sales/screens/orders/unsent_orders_screen.dart';
+import 'package:manna_field_sales/screens/manager/manager_order_review_screen.dart';
 import 'package:manna_field_sales/services/api.dart';
+import 'package:manna_field_sales/services/push_service.dart';
 import 'package:manna_field_sales/screens/conditions/my_conditions_screen.dart';
 import 'package:manna_field_sales/services/update_service.dart';
 import 'package:manna_field_sales/services/outbox.dart';
@@ -208,6 +210,10 @@ class _HomeDashboardState extends State<HomeDashboard>
     _loadAtt();
     _loadUnsent();
     _offerUpdate();
+    // A manager or the GM: ring this phone when a rep raises an order, and
+    // open the order when that notification is tapped (services/push_service.dart).
+    unawaited(PushService.registerForThisLogin());
+    PushService.setOpener(_openPushedOrder);
     unawaited(_syncPunches());
     _punchTimer = Timer.periodic(_punchRetry, (_) async {
       // Route points as well as punches: a rep who drives back into coverage
@@ -237,8 +243,17 @@ class _HomeDashboardState extends State<HomeDashboard>
     await showUpdateSheet(context, update);
   }
 
+  /// A tapped new-order notification: straight to the order's review, where
+  /// the manager or GM can approve it.
+  void _openPushedOrder(String order) {
+    if (!mounted) return;
+    Navigator.of(context).push(MaterialPageRoute(
+        builder: (_) => ManagerOrderReviewScreen(orderName: order)));
+  }
+
   @override
   void dispose() {
+    PushService.setOpener(null);
     WidgetsBinding.instance.removeObserver(this);
     AppBus.I.removeListener(_requestRefresh);
     _refreshTimer?.cancel();

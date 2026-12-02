@@ -36,6 +36,11 @@ dependencies:
   local_auth: ^3.0.2
   flutter_secure_storage: ^11.2.0
   connectivity_plus: ^7.3.1
+  # New-order notifications for managers and the GM (services/push_service.dart).
+  # The same versions as the CMMS app, whose Firebase project this shares.
+  firebase_core: ^4.15.0
+  firebase_messaging: ^16.7.0
+  flutter_local_notifications: ^22.3.2
 
 dev_dependencies:
   flutter_test:
