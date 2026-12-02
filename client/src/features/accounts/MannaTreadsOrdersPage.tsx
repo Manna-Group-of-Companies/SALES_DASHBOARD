@@ -60,6 +60,14 @@ function kg(n: number): string {
   return n.toLocaleString('en-IN', { maximumFractionDigits: 3 });
 }
 
+/** "695 kg", "695 kg + 60 L" — litres of solution are never added to kilos. */
+function weight(v: AcctView): string {
+  const parts: string[] = [];
+  if (v.totalKg > 0 || v.totalLitres === 0) parts.push(`${kg(v.totalKg)} kg`);
+  if (v.totalLitres > 0) parts.push(`${kg(v.totalLitres)} L`);
+  return parts.join(' + ');
+}
+
 export function MannaTreadsOrdersPage() {
   const [list, setList] = useState<HitechOrderList | null>(null);
   const [loading, setLoading] = useState(true);
@@ -146,8 +154,9 @@ export function MannaTreadsOrdersPage() {
         Deliveries: v.deliveries.join(', '),
         'Item code': l.item,
         Item: l.itemName,
-        Rolls: l.rolls ?? undefined,
-        Kg: l.kg,
+        Packed: l.packs || undefined,
+        Kg: l.unit === 'kg' ? l.kg : undefined,
+        Litres: l.unit === 'L' ? l.kg : undefined,
         'Rate incl. GST': l.rate,
         Amount: l.amount,
       })),
@@ -291,7 +300,7 @@ function OrderCard({ row, v }: { row: HitechOrderRow; v: AcctView }) {
             {ACCT_STATE_LABEL[v.state]}
           </Badge>
           <div className="acct-card__total num">{money(v.total, 2)}</div>
-          <div className="acct-card__kg">{kg(v.totalKg)} kg</div>
+          <div className="acct-card__kg">{weight(v)}</div>
         </div>
       </header>
 
@@ -342,8 +351,10 @@ function OrderCard({ row, v }: { row: HitechOrderRow; v: AcctView }) {
                 <tr>
                   <th>Item code</th>
                   <th>Item</th>
-                  {!delivery && <th className="right">Rolls</th>}
-                  <th className="right">{delivery ? 'Delivered kg' : 'Kg'}</th>
+                  {!delivery && <th className="right">Packed</th>}
+                  <th className="right">
+                    {delivery ? 'Delivered' : 'Weight'}
+                  </th>
                   <th className="right">Rate incl. GST</th>
                   <th className="right">Amount</th>
                 </tr>
@@ -353,8 +364,10 @@ function OrderCard({ row, v }: { row: HitechOrderRow; v: AcctView }) {
                   <tr key={`${l.item}-${i}`}>
                     <td className="mono">{l.item}</td>
                     <td>{l.itemName}</td>
-                    {!delivery && <td className="right num">{l.rolls ? kg(l.rolls) : '—'}</td>}
-                    <td className="right num">{kg(l.kg)}</td>
+                    {!delivery && <td className="right num">{l.packs || '—'}</td>}
+                    <td className="right num">
+                      {kg(l.kg)} {l.unit}
+                    </td>
                     <td className="right num">{money(l.rate, 2)}</td>
                     <td className="right num">{money(l.amount, 2)}</td>
                   </tr>
@@ -365,7 +378,7 @@ function OrderCard({ row, v }: { row: HitechOrderRow; v: AcctView }) {
                   <td colSpan={delivery ? 2 : 3} className="strong">
                     Total, including GST
                   </td>
-                  <td className="right num strong">{kg(v.totalKg)}</td>
+                  <td className="right num strong">{weight(v)}</td>
                   <td />
                   <td className="right num strong">{money(v.total, 2)}</td>
                 </tr>

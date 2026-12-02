@@ -34,8 +34,8 @@ describe('accountantView', () => {
     expect(v.state).toBe('awaiting');
     expect(v.shows).toBe('sales_order');
     expect(v.lines).toEqual([
-      { item: 'I-1', itemName: 'I-1 name', kg: 60, rolls: 4, rate: 199, amount: 11940 },
-      { item: 'I-2', itemName: 'I-2 name', kg: 36, rolls: 2, rate: 170, amount: 6120 },
+      { item: 'I-1', itemName: 'I-1 name', kg: 60, unit: 'kg', rolls: 4, packs: '4 rolls', rate: 199, amount: 11940 },
+      { item: 'I-2', itemName: 'I-2 name', kg: 36, unit: 'kg', rolls: 2, packs: '2 rolls', rate: 170, amount: 6120 },
     ]);
     expect(v.totalKg).toBe(96);
     expect(v.total).toBe(18060);
@@ -52,7 +52,7 @@ describe('accountantView', () => {
     );
     expect(v.state).toBe('delivered');
     expect(v.shows).toBe('delivery');
-    expect(v.lines).toEqual([{ item: 'I-1', itemName: 'I-1 name', kg: 55.5, rolls: null, rate: 199, amount: 11044.5 }]);
+    expect(v.lines).toEqual([{ item: 'I-1', itemName: 'I-1 name', kg: 55.5, unit: 'kg', rolls: null, packs: '', rate: 199, amount: 11044.5 }]);
     expect(v.total).toBe(11044.5);
     expect(v.deliveries).toEqual(['DN 6 (26-09-2026)']);
   });
@@ -138,5 +138,48 @@ describe('matchesSearch', () => {
     expect(matchesSearch('dn 18', o)).toBe(true);
     expect(matchesSearch('', o)).toBe(true);
     expect(matchesSearch('kochi', o)).toBe(false);
+  });
+});
+
+describe('gum and solution on the sales order', () => {
+  // Three lines of SAL-ORD-2026-00185 (Hi-Tech SO 640) as ERPNext holds them.
+  const gum = line({
+    item: 'BME2401002', category: 'Bonding Gum', rolls: 40, qty: 40,
+    ordered_kg: 40, amount: 14120, rate_per_kg: 353,
+  });
+  const tread = line({
+    item: 'HMD001340', category: 'CTR', rolls: 2, qty: 2,
+    ordered_kg: 70, amount: 21350, rate_per_kg: 305,
+  });
+  const solution = line({
+    item: 'SM030001', category: 'Vulcanizing Solution', rolls: 2, qty: 2,
+    ordered_kg: 60, amount: 10860, rate_per_kg: 5430,
+  });
+
+  it('SAL-ORD-2026-00185: 40 kg of gum is two boxes, not 40 rolls', () => {
+    const [g] = accountantView(order({ lines: [gum] })).lines;
+    expect(g).toMatchObject({ kg: 40, unit: 'kg', rolls: null, packs: '2 boxes' });
+  });
+
+  it('gum short of a box is counted in 5 kg rolls', () => {
+    const [g] = accountantView(order({ lines: [{ ...gum, ordered_kg: 45, category: 'BG' }] })).lines;
+    expect(g.packs).toBe('2 boxes + 1 roll');
+  });
+
+  it('solution is counted in cans and weighed in litres', () => {
+    const [s] = accountantView(order({ lines: [solution] })).lines;
+    expect(s).toMatchObject({ kg: 60, unit: 'L', rolls: null, packs: '2 cans' });
+  });
+
+  it('litres of solution are never added to the kilos', () => {
+    const v = accountantView(order({ lines: [gum, tread, solution] }));
+    expect(v.totalKg).toBe(110);
+    expect(v.totalLitres).toBe(60);
+    expect(v.total).toBe(46330);
+  });
+
+  it('a line with no category is read as tread, rolls and all', () => {
+    const [t] = accountantView(order({ lines: [{ ...tread, category: undefined }] })).lines;
+    expect(t).toMatchObject({ unit: 'kg', rolls: 2, packs: '2 rolls' });
   });
 });

@@ -28,14 +28,24 @@
  */
 
 import { approvedRate, billableLines, roundTo, type MtLineInput } from './mannaTreadsReorder';
+import { isSolutionCategory } from './solutionLine';
+import { BG_KG_PER_BOX, BG_KG_PER_ROLL } from './productRules';
 
 const SAP_CLOSED = 'bost_close';
 const SAP_CANCELLED = 'bost_cancelled';
 
 export interface AcctLineInput extends MtLineInput {
   item_name: string;
-  /** ERPNext `qty` — rolls on this site, whatever the uom says. */
+  /** `custom_rolls`, else ERPNext `qty`. Rolls on a tread line only. */
   rolls: number;
+  /**
+   * `custom_product_category`, either spelling: `Bonding Gum` / `BG`,
+   * `Vulcanizing Solution` / `VS`, `CTR`, `PCTR`. Blank on older lines, which
+   * are read as tread.
+   */
+  category?: string;
+  /** ERPNext `qty`. The can count on a solution line. */
+  qty?: number;
 }
 
 export interface AcctOrderInput {
@@ -64,9 +74,16 @@ export type AcctDocument = 'delivery' | 'sales_order';
 export interface AcctLine {
   item: string;
   itemName: string;
+  /** The weight, in `unit`: litres on a solution line, kilos on the rest. */
   kg: number;
-  /** Rolls, from the sales order. Unknown on a delivery, which is in kilos. */
+  unit: 'kg' | 'L';
+  /** Rolls of tread, from the sales order. Null on gum, solution and a delivery. */
   rolls: number | null;
+  /**
+   * How the line is packed, in words: "4 rolls", "2 boxes", "2 cans". Blank
+   * on a delivery, which is in kilos only.
+   */
+  packs: string;
   /** Per kilo, GST-inclusive — what the manager approved. */
   rate: number;
   amount: number;
@@ -76,7 +93,9 @@ export interface AcctView {
   state: AcctState;
   shows: AcctDocument;
   lines: AcctLine[];
+  /** Kilos only. Solution is in litres and is never added to them. */
   totalKg: number;
+  totalLitres: number;
   total: number;
   /** The deliveries behind `lines` when `shows` is 'delivery'; else empty. */
   deliveries: string[];
@@ -85,10 +104,51 @@ export interface AcctView {
 const clean = (v: unknown) => String(v ?? '').trim();
 const status = (s: string) => clean(s).toLowerCase();
 
+type Kind = 'tread' | 'gum' | 'solution';
+
+function kindOf(category: unknown): Kind {
+  if (isSolutionCategory(category)) return 'solution';
+  const t = clean(category).toLowerCase();
+  return t === 'bg' || t.includes('gum') ? 'gum' : 'tread';
+}
+
+const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+
+/**
+ * "4 rolls", "2 boxes", "2 cans".
+ *
+ * Gum has no roll count of its own: its `qty` is kilos, and reading that as
+ * rolls showed 40 kg of gum as "40 rolls" on SAL-ORD-2026-00185. Its boxes
+ * and rolls come from the kilos, as the order screens work them out.
+ */
+function packsOf(l: AcctLineInput, kind: Kind, kg: number): string {
+  if (kind === 'solution') {
+    const cans = Number(l.qty) || Number(l.rolls) || 0;
+    return cans > 0 ? plural(cans, 'can', 'cans') : '';
+  }
+  if (kind === 'gum') {
+    const boxes = Math.floor(kg / BG_KG_PER_BOX);
+    const rolls = Math.round((kg % BG_KG_PER_BOX) / BG_KG_PER_ROLL);
+    const parts: string[] = [];
+    if (boxes) parts.push(plural(boxes, 'box', 'boxes'));
+    if (rolls) parts.push(plural(rolls, 'roll', 'rolls'));
+    return parts.join(' + ');
+  }
+  const rolls = Number(l.rolls) || 0;
+  return rolls > 0 ? plural(rolls, 'roll', 'rolls') : '';
+}
+
+function totals(shown: AcctLine[]) {
+  const sum = (u: AcctLine['unit']) =>
+    roundTo(shown.filter((l) => l.unit === u).reduce((s, l) => s + l.kg, 0), 3);
+  return { totalKg: sum('kg'), totalLitres: sum('L') };
+}
+
 export function accountantView(order: AcctOrderInput): AcctView {
   const lines = order.lines ?? [];
   const sap = status(order.sap_status);
   const names = new Map(lines.map((l) => [clean(l.item), clean(l.item_name) || clean(l.item)]));
+  const kinds = new Map(lines.map((l) => [clean(l.item), kindOf(l.category)]));
 
   const billed = billableLines(lines);
   if (billed.basis === 'delivered' && billed.lines.length > 0) {
@@ -96,7 +156,9 @@ export function accountantView(order: AcctOrderInput): AcctView {
       item: l.item,
       itemName: names.get(l.item) ?? l.item,
       kg: l.kg,
+      unit: kinds.get(l.item) === 'solution' ? 'L' : 'kg',
       rolls: null,
+      packs: '',
       rate: l.rate,
       amount: l.amount,
     }));
@@ -106,20 +168,26 @@ export function accountantView(order: AcctOrderInput): AcctView {
       state: sap === SAP_CLOSED ? 'delivered' : 'part_delivered',
       shows: 'delivery',
       lines: shown,
-      totalKg: roundTo(shown.reduce((s, l) => s + l.kg, 0), 3),
+      ...totals(shown),
       total: billed.total,
       deliveries: [...new Set((order.delivery_refs ?? []).map(clean).filter(Boolean))],
     };
   }
 
-  const shown: AcctLine[] = lines.map((l) => ({
-    item: clean(l.item),
-    itemName: names.get(clean(l.item)) ?? clean(l.item),
-    kg: roundTo(Number(l.ordered_kg) || 0, 3),
-    rolls: Number(l.rolls) || 0,
-    rate: approvedRate(l),
-    amount: roundTo(Number(l.amount) || 0, 2),
-  }));
+  const shown: AcctLine[] = lines.map((l) => {
+    const kind = kindOf(l.category);
+    const kg = roundTo(Number(l.ordered_kg) || 0, 3);
+    return {
+      item: clean(l.item),
+      itemName: names.get(clean(l.item)) ?? clean(l.item),
+      kg,
+      unit: kind === 'solution' ? 'L' : 'kg',
+      rolls: kind === 'tread' ? Number(l.rolls) || 0 : null,
+      packs: packsOf(l, kind, kg),
+      rate: approvedRate(l),
+      amount: roundTo(Number(l.amount) || 0, 2),
+    };
+  });
   const invoiced = lines.some((l) => roundTo(Number(l.invoiced_kg) || 0, 3) > 0);
   const state: AcctState =
     sap === SAP_CANCELLED ? 'cancelled' : invoiced ? 'invoiced' : sap === SAP_CLOSED ? 'closed' : 'awaiting';
@@ -127,7 +195,7 @@ export function accountantView(order: AcctOrderInput): AcctView {
     state,
     shows: 'sales_order',
     lines: shown,
-    totalKg: roundTo(shown.reduce((s, l) => s + l.kg, 0), 3),
+    ...totals(shown),
     total: roundTo(shown.reduce((s, l) => s + l.amount, 0), 2),
     deliveries: [],
   };

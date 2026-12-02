@@ -309,6 +309,7 @@ const LINE_FIELDS = [
   'item_name',
   'qty',
   SALES_ORDER_ITEM_FIELD.rolls,
+  SALES_ORDER_ITEM_FIELD.category,
   SALES_ORDER_ITEM_FIELD.totalWeight,
   'amount',
   SALES_ORDER_ITEM_FIELD.ratePerKg,
@@ -322,8 +323,12 @@ function lineOf(it: Record<string, unknown>): AcctLineInput {
   return {
     item: str(it.item_code),
     item_name: str(it.item_name),
-    // `custom_rolls` where the phone filled it; `qty` is rolls on this site too.
+    // `custom_rolls` where the phone filled it; `qty` is rolls on a tread line
+    // too, but kilos on gum and cans on solution — `accountantView` sorts that
+    // out by the category.
     rolls: num(it[SALES_ORDER_ITEM_FIELD.rolls]) || num(it.qty),
+    qty: num(it.qty),
+    category: str(it[SALES_ORDER_ITEM_FIELD.category]),
     ordered_kg: num(it[SALES_ORDER_ITEM_FIELD.totalWeight]),
     amount: num(it.amount),
     rate_per_kg: num(it[SALES_ORDER_ITEM_FIELD.ratePerKg]),
