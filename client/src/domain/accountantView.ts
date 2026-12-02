@@ -77,7 +77,10 @@ export interface AcctLine {
   /** The weight, in `unit`: litres on a solution line, kilos on the rest. */
   kg: number;
   unit: 'kg' | 'L';
-  /** Rolls of tread, from the sales order. Null on gum, solution and a delivery. */
+  /**
+   * Rolls of tread, from the sales order. Null on gum, solution, hot rubber
+   * sold by the kilo, and a delivery.
+   */
   rolls: number | null;
   /**
    * How the line is packed, in words: "4 rolls", "2 boxes", "2 cans". Blank
@@ -115,6 +118,19 @@ function kindOf(category: unknown): Kind {
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
 /**
+ * A tread line's rolls, or null when it has none.
+ *
+ * `rolls` is `custom_rolls`, else `qty`. Hot rubber sold by the kilo is saved
+ * with no `custom_rolls` and its kilos in `qty`, so 600 kg of CTR read "600
+ * rolls" (SAL-ORD-2026-00162). A count equal to the line's kilos is those
+ * kilos: no roll of tread weighs one kilo.
+ */
+function treadRolls(l: AcctLineInput, kg: number): number | null {
+  const rolls = Number(l.rolls) || 0;
+  return kg > 0 && Math.abs(rolls - kg) < 0.0005 ? null : rolls;
+}
+
+/**
  * "4 rolls", "2 boxes", "2 cans".
  *
  * Gum has no roll count of its own: its `qty` is kilos, and reading that as
@@ -134,7 +150,7 @@ function packsOf(l: AcctLineInput, kind: Kind, kg: number): string {
     if (rolls) parts.push(plural(rolls, 'roll', 'rolls'));
     return parts.join(' + ');
   }
-  const rolls = Number(l.rolls) || 0;
+  const rolls = treadRolls(l, kg) ?? 0;
   return rolls > 0 ? plural(rolls, 'roll', 'rolls') : '';
 }
 
@@ -182,7 +198,7 @@ export function accountantView(order: AcctOrderInput): AcctView {
       itemName: names.get(clean(l.item)) ?? clean(l.item),
       kg,
       unit: kind === 'solution' ? 'L' : 'kg',
-      rolls: kind === 'tread' ? Number(l.rolls) || 0 : null,
+      rolls: kind === 'tread' ? treadRolls(l, kg) : null,
       packs: packsOf(l, kind, kg),
       rate: approvedRate(l),
       amount: roundTo(Number(l.amount) || 0, 2),

@@ -182,4 +182,14 @@ describe('gum and solution on the sales order', () => {
     const [t] = accountantView(order({ lines: [{ ...tread, category: undefined }] })).lines;
     expect(t).toMatchObject({ unit: 'kg', rolls: 2, packs: '2 rolls' });
   });
+
+  // SAL-ORD-2026-00162 as ERPNext holds it: no custom_rolls, qty 600, 600 kg.
+  it('hot rubber sold by the kilo has no roll count, not its kilos as rolls', () => {
+    const byKilo = line({
+      item: 'HMD001170', category: 'CTR', rolls: 600, qty: 600,
+      ordered_kg: 600, amount: 183000, rate_per_kg: 305,
+    });
+    const [t] = accountantView(order({ lines: [byKilo] })).lines;
+    expect(t).toMatchObject({ kg: 600, unit: 'kg', rolls: null, packs: '' });
+  });
 });

@@ -324,8 +324,8 @@ function lineOf(it: Record<string, unknown>): AcctLineInput {
     item: str(it.item_code),
     item_name: str(it.item_name),
     // `custom_rolls` where the phone filled it; `qty` is rolls on a tread line
-    // too, but kilos on gum and cans on solution — `accountantView` sorts that
-    // out by the category.
+    // too, but kilos on gum and on hot rubber sold by the kilo, and cans on
+    // solution — `accountantView` sorts that out (`treadRolls`, the category).
     rolls: num(it[SALES_ORDER_ITEM_FIELD.rolls]) || num(it.qty),
     qty: num(it.qty),
     category: str(it[SALES_ORDER_ITEM_FIELD.category]),
