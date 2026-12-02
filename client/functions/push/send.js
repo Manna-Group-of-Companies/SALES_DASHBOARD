@@ -19,8 +19,10 @@ const json = (status, body) =>
 
 export async function onRequestPost({ request, env }) {
   const expected = (env && env.PUSH_RELAY_SECRET) || '';
-  if (!expected || !env.FIREBASE_SERVICE_ACCOUNT) {
-    return json(503, { error: 'Push is not configured on this deployment.' });
+  // Names only, never values: says which setting this deployment lacks.
+  const missing = ['PUSH_RELAY_SECRET', 'FIREBASE_SERVICE_ACCOUNT'].filter((k) => !(env && env[k]));
+  if (missing.length) {
+    return json(503, { error: 'Push is not configured on this deployment.', missing });
   }
   if (!secretMatches(request.headers.get('X-Manna-Push-Secret') || '', expected)) {
     return json(401, { error: 'Not allowed.' });
