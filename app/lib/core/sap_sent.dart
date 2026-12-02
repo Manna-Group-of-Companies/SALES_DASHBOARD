@@ -153,7 +153,8 @@ String sapNumbersOf(Map o) => sapSent(
 /// Which orders reached SAP since this device last looked. For the sales
 /// managers and the GM only (the user, 26 Nov 2026); reps are not told.
 ///
-/// There is no server push, so this is a diff, like `stage_watch.dart`:
+/// No server push carries this news (the new-order push of 2 Dec 2026 does
+/// not), so this is a diff, like `stage_watch.dart`:
 /// [seen] is the orders this device has already shown as in SAP. Null - never
 /// looked - reports nothing and takes the baseline, so a first sign-in is not
 /// a flood of last month's orders. [seen] only grows, so an order that leaves

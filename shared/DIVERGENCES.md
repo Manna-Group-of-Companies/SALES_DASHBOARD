@@ -848,7 +848,7 @@ and `commitmentProblem` are already there to call.
   (`Manna Credit Comment` grants Sales Manager read + create only). A comment is
   part of the record the GM decided on.
 
-### The GM's follow-up — **dashboard only, 25 September 2026**
+### The GM's follow-up — **dashboard only, 25 September 2026; on the phone too, 2 December 2026**
 
 After the GM approves, the order leaves "Escalated to you" and lands in a
 separate **Follow-up** view (`/follow-up`, and `/follow-up/:orderId` for one
@@ -862,15 +862,18 @@ sends back conditions there and may add notes at any stage. Pinned in
 |---|---|---|
 | Rep's answer is written to the order's thread (`author_role` Sales Rep) as well as to the condition | yes — My Conditions and the customer screen | n/a, reps have no login here |
 | GM's send-back note is written to the thread | yes | yes |
-| Follow-up view | no — the GM follows up on the dashboard | yes |
+| Follow-up view | yes, since 2 Dec 2026 (`gm_follow_up_screen.dart`, rules in `core/follow_up.dart`) | yes |
 | Rep reads the thread under the condition | yes, their own answers as "You" | n/a |
 | Rep's own order screen shows where the follow-up stands | yes — a two-line card (status, due, message count) linking to that order's row on My Conditions, scrolled to and outlined; the conversation itself stays there | n/a |
 
-**Why the phone has no follow-up screen, and that is not drift:** the GM's
-follow-up is desk work — reading SAP numbers, invoices and a conversation —
-and the GM was given the dashboard for it. The shared parts (who writes under
-which role, who may add a note) are in the fixture, so if the phone gets one it
-starts from the same rules.
+**Why the phone had no follow-up screen until 2 Dec 2026:** the GM's
+follow-up was taken for desk work — reading SAP numbers, invoices and a
+conversation — and the GM was given the dashboard for it. The shared parts
+(who writes under which role, who may add a note) were in the fixture, so when
+it was asked for on the phone (2 Dec 2026) it started from the same rules.
+The phone's view reads, sorts and writes as the dashboard's does, held to it by
+`fixtures/follow_up.json`. Its layout is a phone's (orders under their order
+date, the counts on the filter chips), which is cosmetic.
 
 **Schema, 25 Sep 2026:** `Manna Credit Comment.author_role` gained `Sales Rep`,
 and Sales User gained **create** on the doctype (still no write or delete), so a
