@@ -13,6 +13,7 @@ import 'package:flutter/material.dart';
 
 import 'package:manna_field_sales/core/errors.dart';
 import 'package:manna_field_sales/core/sales_target.dart';
+import 'package:manna_field_sales/core/session.dart';
 import 'package:manna_field_sales/services/api.dart';
 
 class ManagerTargetsScreen extends StatefulWidget {
@@ -25,6 +26,9 @@ class _ManagerTargetsScreenState extends State<ManagerTargetsScreen> {
   late Future<TargetMonth> _future;
   late int _monthIdx; // 0..11
   late int _year;
+
+  /// The GM's team filter; '' is every team.
+  String _team = '';
 
   @override
   void initState() {
@@ -148,7 +152,11 @@ class _ManagerTargetsScreenState extends State<ManagerTargetsScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Team Targets')),
+      appBar: AppBar(
+          // The server gives a GM every team, whether or not they also
+          // manage one (sales_targets.py), so the title follows the GM flag.
+          title: Text(
+              Session.I.isGM ? 'Targets — all teams' : 'Team Targets')),
       body: Column(children: [
         Material(
           color: Colors.grey.shade100,
@@ -181,6 +189,16 @@ class _ManagerTargetsScreenState extends State<ManagerTargetsScreen> {
                             textAlign: TextAlign.center)));
               }
               final m = snap.data!;
+              // The GM gets every team, read-only: the script hands the GM an
+              // empty `can_edit`, so no Set target shows (and it would refuse).
+              final teams = {
+                for (final r in m.rows)
+                  if (r.team.isNotEmpty) r.team
+              }.toList()
+                ..sort();
+              final rows = _team.isEmpty
+                  ? m.rows
+                  : m.rows.where((r) => r.team == _team).toList();
               if (m.rows.isEmpty) {
                 return const Center(
                     child: Text('No reps in your team were found.'));
@@ -196,9 +214,27 @@ class _ManagerTargetsScreenState extends State<ManagerTargetsScreen> {
                             style:
                                 TextStyle(fontSize: 12, color: Colors.black54)),
                       ),
-                      for (final r in m.rows)
+                      if (m.isGM && teams.length > 1)
+                        SingleChildScrollView(
+                          scrollDirection: Axis.horizontal,
+                          child: Row(children: [
+                            for (final t in ['', ...teams])
+                              Padding(
+                                padding: const EdgeInsets.only(right: 6),
+                                child: ChoiceChip(
+                                  label: Text(t.isEmpty ? 'All teams' : '$t team'),
+                                  selected: _team == t,
+                                  onSelected: (_) => setState(() => _team = t),
+                                ),
+                              ),
+                          ]),
+                        ),
+                      for (final r in rows)
                         TargetCard(
                           row: r,
+                          title: m.isGM && r.team.isNotEmpty
+                              ? '${r.salesPerson} · ${r.team}'
+                              : null,
                           onEdit: m.canEdit.contains(r.salesPerson)
                               ? () => _editTarget(r)
                               : null,

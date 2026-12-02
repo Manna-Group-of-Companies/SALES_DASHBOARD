@@ -7,11 +7,12 @@
  * SAP, invoiced — with its condition and the conversation about it, so the
  * history of what was promised, answered and accepted reads in one place.
  *
- * **Dashboard only.** The phone has no follow-up screen; the GM follows up
- * here. The rules both apps share — that a rep's answer is kept on the order,
- * and who may add a note — are in `creditCommitment.ts` and
- * `shared/fixtures/credit_commitment.json` → `follow_up`. What lives here is
- * how the screen sorts and tells the story, which is this screen's business.
+ * The GM's phone has the same screen from 2 December 2026
+ * (app/lib/core/follow_up.dart), so how it sorts and tells the story is now
+ * shared too: both are held to `shared/fixtures/follow_up.json`. The other
+ * rules both apps share — that a rep's answer is kept on the order, and who
+ * may add a note — are in `creditCommitment.ts` and
+ * `shared/fixtures/credit_commitment.json` → `follow_up`.
  */
 
 import { COND_AWAITING, COND_CLOSED, conditionOverdue } from './creditCondition';

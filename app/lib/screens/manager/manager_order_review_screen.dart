@@ -23,7 +23,10 @@ import 'package:manna_field_sales/core/credit_commitment.dart';
 import 'package:manna_field_sales/core/errors.dart';
 import 'package:manna_field_sales/core/payment_commitment.dart';
 import 'package:manna_field_sales/core/order_rules.dart';
+import 'package:manna_field_sales/core/order_track.dart';
+import 'package:manna_field_sales/core/pick_list.dart';
 import 'package:manna_field_sales/core/sap_order_state.dart';
+import 'package:manna_field_sales/widgets/order_track_view.dart';
 import 'package:manna_field_sales/core/session.dart';
 import 'package:manna_field_sales/widgets/commitment_thread.dart';
 import 'package:manna_field_sales/widgets/gm_condition_dialog.dart';
@@ -62,6 +65,10 @@ class _ManagerOrderReviewScreenState extends State<ManagerOrderReviewScreen> {
   /// The server's word on where this order goes (the 10-day payment
   /// commitment ladder, 17 Nov 2026); null until read, or for a lead.
   Map<String, dynamic>? _route;
+
+  /// Where the order stands in SAP and who acts next (2 Dec 2026), as the
+  /// dashboard's order page shows it. Null for a lead order.
+  OrderTrack? _track;
   Map<String, MinStock> _stock = {};
   Map<String, Product> _products = {};
   bool _busy = false;
@@ -122,6 +129,14 @@ class _ManagerOrderReviewScreenState extends State<ManagerOrderReviewScreen> {
         // Unreadable: the old reading below holds (needs the GM), never Approve.
         _route = null;
       }
+      // This order's own pick lists, read by order (no 200-list ceiling).
+      // Read-only; a failure leaves them "Not known".
+      final extras = await Future.wait<Object?>([
+        Api.pickListsOrNull(salesOrder: widget.orderName),
+        Api.pickListsSince(),
+      ]);
+      _track = trackForRow(_order, extras[0] as List<PickList>?,
+          pickListsSince: extras[1] as String);
     }
   }
 
@@ -661,6 +676,13 @@ class _ManagerOrderReviewScreenState extends State<ManagerOrderReviewScreen> {
               Text(editCountLabel(_int(_order['custom_edit_count'])),
                   style: const TextStyle(
                       fontSize: 12, color: Colors.black54)),
+            if (_track != null) ...[
+              const SizedBox(height: 12),
+              OrderTrackPanel(
+                  track: _track!,
+                  rep: _s(_order['custom_sales_person']),
+                  placedOn: _s(_order['transaction_date'])),
+            ],
             if (_missing.isNotEmpty) ...[
               const SizedBox(height: 12),
               _missingCard(),

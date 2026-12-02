@@ -1,8 +1,10 @@
 /**
  * An order's stage track, read from real fields only.
  *
- * `shared/fixtures/order_track.json` states the rule. The phone does not show
- * the track yet; when it does, its test must read the same cases.
+ * `shared/fixtures/order_track.json` states the rule. The GM's and sales
+ * managers' phones show the track too from 2 Dec 2026
+ * (app/test/order_track_test.dart reads the same cases), and `wording` holds
+ * both apps to the same words.
  */
 
 import { describe, expect, it } from 'vitest';
@@ -67,6 +69,20 @@ describe('an order track', () => {
       expect(t.outcome).toBe(c.expect.outcome);
       const early = (c.expect as { early_sap?: boolean }).early_sap;
       if (early !== undefined) expect(t.sentBeforeApproval).toBe(early);
+    });
+  }
+});
+
+describe('what the screens say (order_track.json -> wording, as the phone reads it)', () => {
+  for (const c of fixture.wording) {
+    it(c.why, () => {
+      const k = c as { today?: string; pick_lists_since?: string };
+      const t = orderTrack(fromDoc(c.order as Raw, c.pick_lists as Raw[] | null, k.today, k.pick_lists_since));
+      expect(t.stages.map((s) => s.note)).toEqual(c.expect.notes);
+      expect(t.sapLine).toBe(c.expect.sap_line);
+      expect(t.pickList).toBe(c.expect.pick_list);
+      expect(t.action.text).toBe(c.expect.action);
+      expect(t.action.who).toBe(c.expect.who);
     });
   }
 });

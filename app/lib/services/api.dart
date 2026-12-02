@@ -26,6 +26,7 @@ import 'package:manna_field_sales/core/item_request.dart';
 import 'package:manna_field_sales/core/credit_extension.dart';
 import 'package:manna_field_sales/core/credit_period_request.dart';
 import 'package:manna_field_sales/core/pick_list.dart';
+import 'package:manna_field_sales/core/product_sales.dart';
 import 'package:manna_field_sales/core/proximity.dart';
 import 'package:manna_field_sales/core/sales_target.dart';
 import 'package:manna_field_sales/core/sap_order_state.dart';
@@ -845,18 +846,20 @@ class Api {
     final team = Session.I.teamReps;
     if (team.isEmpty) return [];
 
+    const base = '"name","customer","custom_sales_person","grand_total",'
+        '"transaction_date","delivery_date","custom_po_status",'
+        '"custom_rate_approved","custom_production_status",'
+        '"custom_production_finish_date","custom_proforma_status",'
+        '"custom_combined_order","custom_sap_sales_order",'
+        '"custom_sap_sales_order_status","custom_sap_invoice"';
     final results = await Future.wait([
-      _list('Sales Order',
-          fields: '["name","customer","custom_sales_person","grand_total",'
-              '"transaction_date","delivery_date","custom_po_status",'
-              '"custom_rate_approved","custom_production_status",'
-              '"custom_production_finish_date","custom_proforma_status",'
-              '"custom_combined_order","custom_sap_sales_order",'
-              '"custom_sap_sales_order_status","custom_sap_invoice"]',
-          filters: '[["custom_sales_person","in",${_inList(team)}],'
-              '["transaction_date",">=","$from"],'
-              '["transaction_date","<=","$to"]]',
-          orderBy: 'transaction_date desc'),
+      _withTrackFields(
+          (extra) => _list('Sales Order',
+              fields: '[$base$extra]',
+              filters: '[["custom_sales_person","in",${_inList(team)}],'
+                  '["transaction_date",">=","$from"],'
+                  '["transaction_date","<=","$to"]]',
+              orderBy: 'transaction_date desc')),
       // A lead order failing must not cost the manager their Sales Orders.
       _list('Lead Order',
           fields: '["name","lead","lead_name","sales_person","total_amount",'
@@ -2124,13 +2127,60 @@ class Api {
 
   // GM queues: anything sitting at "Pending GM Approval".
   static Future<List<Map<String, dynamic>>> getPendingGMSalesOrderPOs() =>
-      _list('Sales Order',
+      _withTrackFields((extra) => _list('Sales Order',
           fields:
           '["name","customer","customer_name","transaction_date","custom_sales_person",'
           '"grand_total","custom_po_status","custom_credit_commitment",'
-          '"custom_credit_commitment_due","custom_mt_sales_order"]',
+          '"custom_credit_commitment_due","custom_mt_sales_order",'
+          '"delivery_date","custom_sap_sales_order","custom_sap_sales_order_status",'
+          '"custom_sap_invoice"$extra]',
           filters: '[["custom_po_status","=","Pending GM Approval"]]',
-          orderBy: 'creation desc');
+          orderBy: 'creation desc'));
+
+  // -------- Where an order stands in SAP (2 Dec 2026) --------
+  //
+  // The order track (core/order_track.dart) on the GM's and sales managers'
+  // screens reads these besides what a list already has. The dashboard's
+  // order lists read every one of them on the live site. Read-only.
+
+  static const String _trackFields =
+      ',"custom_gm_approved_by","custom_gm_approved_on",'
+      '"custom_mt_sales_order","custom_mt_sync_error","custom_mt_invoice",'
+      '"custom_sap_order_status","custom_sap_sync_error"';
+
+  /// [read] with the track's fields, or — if the site refuses them — without,
+  /// each row marked `_track_unreadable` so no track is drawn from fields
+  /// that were never read. A list must not vanish over a status line, and a
+  /// track built on missing fields would say "Not in SAP yet" about an order
+  /// SAP has. Rounds towards saying nothing.
+  static Future<List<Map<String, dynamic>>> _withTrackFields(
+      Future<List<Map<String, dynamic>>> Function(String extra) read) async {
+    try {
+      return await read(_trackFields);
+    } catch (e) {
+      if (isNetworkFailure(e)) rethrow;
+      final rows = await read('');
+      for (final r in rows) {
+        r['_track_unreadable'] = true;
+      }
+      return rows;
+    }
+  }
+
+  /// Every pick list this login may see (`manna_pick_lists` scopes them: the
+  /// GM all, a sales manager their team's), or one order's; null when they
+  /// could not be read — the track then says "Not known", never "No pick
+  /// list".
+  static Future<List<PickList>?> pickListsOrNull({String? salesOrder}) async {
+    try {
+      final all = await getPickLists(salesOrder: salesOrder);
+      return salesOrder == null
+          ? all
+          : all.where((l) => l.salesOrder == salesOrder).toList();
+    } catch (_) {
+      return null;
+    }
+  }
 
   static Future<List<Map<String, dynamic>>> getPendingGMLeadOrderPOs() =>
       _list('Lead Order',
@@ -3378,6 +3428,169 @@ class Api {
     }
   }
 
+  // -------- The GM's follow-up (2 Dec 2026) --------
+  //
+  // The dashboard's `listFollowUps` and `addFollowUpNote` in client.ts, read
+  // the same way: every order the GM approved (`custom_gm_approved_by` set,
+  // which a rejection or an edit clears), plus any order a condition points
+  // at, so one approved before the stamp still shows its history. How the
+  // screen sorts them is core/follow_up.dart.
+
+  static const String _followUpOrderFields =
+      '["name","customer","customer_name","custom_sales_person",'
+      '"custom_company","grand_total","transaction_date","custom_po_status",'
+      '"custom_order_placed_at","custom_credit_commitment",'
+      '"custom_credit_commitment_due","custom_gm_approved_by",'
+      '"custom_gm_approved_on","custom_sap_sales_order",'
+      '"custom_sap_sales_order_status","custom_sap_invoice",'
+      '"custom_sap_invoice_date","custom_mt_sales_order","delivery_date",'
+      '"custom_mt_sync_error","custom_mt_invoice","custom_sap_order_status",'
+      '"custom_sap_sync_error"]';
+
+  static const String _conditionFields =
+      '["name","customer","sales_person","sales_order","condition",'
+      '"due_date","status","set_by","set_on","response","responded_on",'
+      '"close_note","closed_by","closed_on"]';
+
+  /// Every order to follow up, with its conditions and its thread. Each row
+  /// is `{order, conditions, comments}`.
+  static Future<List<Map<String, dynamic>>> getFollowUps() async {
+    final res = await Future.wait([
+      _list('Sales Order',
+          fields: _followUpOrderFields,
+          filters: '[["custom_gm_approved_by","is","set"]]',
+          orderBy: 'custom_gm_approved_on desc'),
+      _list('Manna Credit Condition',
+          fields: _conditionFields, orderBy: 'status asc, due_date asc'),
+    ]);
+    final approved = res[0];
+    final conditions = res[1];
+    final have = {for (final r in approved) '${r['name']}'};
+    final missing = {
+      for (final c in conditions)
+        if (_isSet(c['sales_order']) && !have.contains('${c['sales_order']}'))
+          '${c['sales_order']}',
+    }.toList();
+    final extra = missing.isEmpty
+        ? const <Map<String, dynamic>>[]
+        : await _listIn('Sales Order', 'name', missing,
+            fields: _followUpOrderFields);
+    final rows = [...approved, ...extra];
+    final comments = await creditComments([for (final r in rows) '${r['name']}'])
+        .catchError((_) => const <Map<String, dynamic>>[]);
+    return [
+      for (final r in rows)
+        {
+          'order': r,
+          'conditions': [
+            for (final c in conditions)
+              if ('${c['sales_order']}' == '${r['name']}') c,
+          ],
+          'comments': [
+            for (final c in comments)
+              if ('${c['sales_order']}' == '${r['name']}') c,
+          ],
+        },
+    ];
+  }
+
+  /// One order's follow-up: the order, its conditions and its thread.
+  static Future<Map<String, dynamic>> getFollowUp(String salesOrder) async {
+    final res = await Future.wait([
+      _list('Sales Order',
+          fields: _followUpOrderFields,
+          filters: '[["name","=","$salesOrder"]]',
+          limit: 1),
+      _list('Manna Credit Condition',
+          fields: _conditionFields,
+          filters: '[["sales_order","=","$salesOrder"]]',
+          orderBy: 'creation asc'),
+      creditComments([salesOrder]),
+    ]);
+    if (res[0].isEmpty) throw Exception('That order could not be found.');
+    return {'order': res[0].first, 'conditions': res[1], 'comments': res[2]};
+  }
+
+  /// Only the GM writes follow-up notes, and at any stage — after SAP has the
+  /// order too (credit_commitment.json → follow_up). The screen hides the box
+  /// from anyone else; this refuses them.
+  static Future<void> _addFollowUpNoteNow({
+    required String salesOrder,
+    required String comment,
+    String? customer,
+  }) async {
+    final text = comment.trim();
+    if (text.isEmpty) throw Exception(kCommentEmpty);
+    final role =
+        orderRoleOf(isGM: Session.I.isGM, isManager: Session.I.isManager);
+    if (!mayAddFollowUpNote(role)) {
+      throw Exception('Only the general manager adds follow-up notes.');
+    }
+    // The screen hands over the customer it already read. Reading it again
+    // here broke a note made with no signal (2 Dec 2026 review): getOrder is
+    // never kept for the GM's follow-ups, so the rehearsal stopped before the
+    // POST and the note did not show until it was sent. A kept note without
+    // one asks the server when it is sent, with a signal.
+    final cust = _isSet(customer)
+        ? customer!.trim()
+        : '${(await getOrder(salesOrder))['customer'] ?? ''}';
+    final r = await Session.I.dio.post(_res('Manna Credit Comment'), data: {
+      'sales_order': salesOrder,
+      'customer': cust,
+      'author': Session.I.salesPersonLabel ??
+          Session.I.salesPerson ??
+          Session.I.email,
+      'author_role': commentAuthorRole(role),
+      'posted_on': nowStamp(),
+      'comment': text,
+    });
+    if (r.statusCode != 200 && r.statusCode != 201) {
+      throw Exception(_frappeError(r));
+    }
+  }
+
+  // -------- The GM's Product Sales (2 Dec 2026) --------
+  //
+  // The dashboard's `getSoldLines` (client/src/api/productSales.ts): every
+  // order line raised between two dates, less cancelled and Rejected. The
+  // lines come in the same request as the orders, because `Sales Order Item`
+  // answers 403 on its own endpoint (§4).
+
+  static Future<List<SoldLine>> getSoldLines(String from, String to) async {
+    const child = '`tabSales Order Item`';
+    final rows = await _list('Sales Order',
+        fields: json.encode([
+          'name',
+          'transaction_date',
+          'custom_company',
+          'custom_sales_person',
+          '$child.item_code',
+          '$child.item_name',
+          '$child.amount',
+          '$child.custom_total_weight',
+          '$child.custom_rolls',
+          '$child.qty',
+          '$child.uom',
+          '$child.rate',
+          '$child.custom_rate_per_kg',
+        ]),
+        filters: json.encode([
+          ['transaction_date', 'between', [from, to]],
+          ['docstatus', '!=', 2],
+          ['custom_po_status', '!=', 'Rejected'],
+        ]),
+        orderBy: '`tabSales Order`.transaction_date asc');
+    // A refused field list comes back as parent rows with no lines; say so
+    // rather than show a month with nothing sold.
+    if (rows.isNotEmpty && rows.every((r) => !r.containsKey('item_code'))) {
+      throw Exception('The order lines could not be read for this login.');
+    }
+    return [
+      for (final r in rows)
+        if (_isSet(r['item_code'])) SoldLine.fromRow(r),
+    ];
+  }
+
   /// The conditions made from one order, for the follow-up line on the
   /// order's own screen. The conversation itself is read on My Conditions —
   /// the order screen only says where things stand and links there.
@@ -4463,6 +4676,12 @@ class Api {
   static double? _dn(dynamic v) => v is num ? v.toDouble() : null;
   static String? _sn(dynamic v) => v == null ? null : '$v';
 
+  /// Unset reads back as null, '' or 'null' (§4); all three are unset.
+  static bool _isSet(dynamic v) {
+    final t = '${v ?? ''}'.trim();
+    return t.isNotEmpty && t != 'null';
+  }
+
   /// The senders of every kind added on 13 Nov 2026, by kind.
   static final Map<String, Future<dynamic> Function(Map<String, dynamic> a, OutboxItem i)>
       _senders = {
@@ -4554,6 +4773,10 @@ class Api {
         customer: _sn(a['customer'])),
     'credit_comment': (a, _) => _addCreditCommentNow(
         salesOrder: '${a['sales_order']}', comment: '${a['comment']}'),
+    'follow_up_note': (a, _) => _addFollowUpNoteNow(
+        salesOrder: '${a['sales_order']}',
+        comment: '${a['comment']}',
+        customer: _sn(a['customer'])),
     'ignore_duplicate': (a, _) => _ignoreDuplicateNow('${a['order']}'),
     'delete_order': (a, _) => _deleteOrderNow('${a['order']}'),
     'assign_lead_owner': (a, _) =>
@@ -4910,6 +5133,21 @@ class Api {
           kind: 'credit_comment',
           label: 'Comment on $salesOrder',
           args: {'sales_order': salesOrder, 'comment': comment});
+
+  /// The GM's note on an order they approved, at any stage (follow_up.dart).
+  static Future<void> addFollowUpNote({
+    required String salesOrder,
+    required String comment,
+    String? customer,
+  }) =>
+      writeOrQueue(
+          kind: 'follow_up_note',
+          label: 'Follow-up note on $salesOrder',
+          args: {
+            'sales_order': salesOrder,
+            'comment': comment,
+            if (_isSet(customer)) 'customer': customer,
+          });
 
   static Future<void> ignoreDuplicate(String orderName) => writeOrQueue(
       kind: 'ignore_duplicate',

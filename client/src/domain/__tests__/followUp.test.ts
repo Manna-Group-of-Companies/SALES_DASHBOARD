@@ -1,6 +1,6 @@
 /**
  * The GM's follow-up: which pile an approved order sits in, and how its
- * history reads. Dashboard only — the phone has no follow-up screen.
+ * history reads. The shared cases are in followUpFixture.test.ts.
  */
 
 import { describe, expect, it } from 'vitest';

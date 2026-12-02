@@ -9,6 +9,9 @@ import 'package:manna_field_sales/core/errors.dart';
 import 'package:manna_field_sales/models/approval.dart';
 import 'package:manna_field_sales/screens/manager/manager_order_review_screen.dart';
 import 'package:manna_field_sales/widgets/gm_condition_dialog.dart';
+import 'package:manna_field_sales/core/pick_list.dart';
+import 'package:manna_field_sales/core/order_track.dart';
+import 'package:manna_field_sales/widgets/order_track_view.dart';
 import 'package:manna_field_sales/services/api.dart';
 
 /// Whether a Sales Order row belongs in the GM's queue: at `Pending GM
@@ -49,15 +52,23 @@ class _GMApprovalsScreenState extends State<GMApprovalsScreen> {
       Api.getPendingGMSalesOrderPOs(),
       Api.getPendingGMLeadOrderPOs(),
     ]);
+    // The SAP track on each card (2 Dec 2026), as the dashboard's queue has
+    // it. Pick lists failing to read leave them "Not known", nothing more.
+    final extras = await Future.wait<Object?>(
+        [Api.pickListsOrNull(), Api.pickListsSince()]);
+    final queued = res[0].where(inGmQueue).toList();
+    attachTracks(queued, extras[0] as List<PickList>?,
+        pickListsSince: extras[1] as String);
     final orders = <Approval>[];
-    for (final r in res[0].where(inGmQueue)) {
+    for (final r in queued) {
       orders.add(Approval('Customer PO — GM approval', r['name'],
           r['custom_sales_person'], r['customer'], (r['grand_total'] ?? 0),
           'gm_so_po',
           commitment: r['custom_credit_commitment'],
           commitmentDue: r['custom_credit_commitment_due'],
           partyName: '${r['customer_name'] ?? ''}'.trim(),
-          placedOn: '${r['transaction_date'] ?? ''}'.trim()));
+          placedOn: '${r['transaction_date'] ?? ''}'.trim())
+        ..track = r['_track'] is OrderTrack ? r['_track'] as OrderTrack : null);
     }
     // Longest-waiting first, as on the dashboard: an escalation holds a
     // customer's goods, and the one raised three days ago matters more.
@@ -550,6 +561,13 @@ class GmEscalationCard extends StatelessWidget {
             Text(
                 'Order value ${inr((a.amount is num) ? a.amount as num : 0)}',
                 style: const TextStyle(fontWeight: FontWeight.w600)),
+          // Where it stands in SAP (2 Dec 2026). An escalated order can
+          // already be in SAP — the sync sent some early — and the GM must
+          // see that before saying yes or no.
+          if (a.track != null) ...[
+            const SizedBox(height: 10),
+            OrderTrackLine(track: a.track!, rep: '${a.rep ?? ''}'),
+          ],
           const SizedBox(height: 12),
           // Approving here is a credit decision, not a review of the order.
           // Opening it gives the GM the lines, the stock position and the

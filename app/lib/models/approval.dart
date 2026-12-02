@@ -1,6 +1,8 @@
 
 
 
+import 'package:manna_field_sales/core/order_track.dart';
+
 class Approval {
   final String title;
   final String name;
@@ -30,6 +32,10 @@ class Approval {
   /// customer is overdue past their payment terms — the second reason an order
   /// reaches the GM (11 Oct 2026). Blank otherwise.
   String pastTerms = '';
+
+  /// Where the order stands in SAP and who acts next (core/order_track.dart,
+  /// 2 Dec 2026). Null for a lead order, or when the SAP fields were not read.
+  OrderTrack? track;
   Approval(this.title, this.name, this.rep, this.party, this.amount, this.kind,
       {this.lat,
         this.lng,

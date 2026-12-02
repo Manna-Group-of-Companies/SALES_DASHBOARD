@@ -1,0 +1,148 @@
+{
+  "why": "The GM's follow-up (25 Sep 2026): every order the GM approved, sorted by what needs the GM first, with the order's history read in one place. Dashboard only until 2 Dec 2026, when the GM's phone got the same screen. Both sort and tell the story from these cases, so an order does not sit in one pile on the phone and another on the dashboard. Who may add a follow-up note is credit_commitment.json -> follow_up; overdue is credit_condition.json.",
+  "today": "2026-09-25",
+  "buckets": {
+    "order": ["answered", "overdue", "awaiting_push", "open", "done"],
+    "labels": {
+      "answered": "Rep has answered",
+      "overdue": "Overdue",
+      "awaiting_push": "Waiting for the push",
+      "open": "Condition open",
+      "done": "Closed"
+    },
+    "cases": [
+      {
+        "why": "a rep's answer outranks everything - the GM is the one holding it up",
+        "po_status": "Pending Final Approval",
+        "conditions": [{ "status": "Awaiting Review", "due_date": "2026-09-01" }],
+        "expect": "answered"
+      },
+      {
+        "why": "an overdue condition comes next, because it needs chasing",
+        "po_status": "PO Approved - Ready for SAP",
+        "conditions": [{ "status": "Open", "due_date": "2026-09-20" }],
+        "expect": "overdue"
+      },
+      {
+        "why": "an order not yet pushed to SAP has not happened, so it outranks a merely open condition",
+        "po_status": "Pending Final Approval",
+        "conditions": [{ "status": "Open", "due_date": "2026-10-09" }],
+        "expect": "awaiting_push"
+      },
+      {
+        "why": "waiting for the push with no condition at all is still waiting for the push",
+        "po_status": " Pending Final Approval ",
+        "conditions": [],
+        "expect": "awaiting_push"
+      },
+      {
+        "why": "in SAP with the condition still owed is open",
+        "po_status": "PO Approved - Ready for SAP",
+        "conditions": [{ "status": "Open", "due_date": "2026-10-09" }],
+        "expect": "open"
+      },
+      {
+        "why": "due today is not yet late - the rep has the day",
+        "po_status": "PO Approved - Ready for SAP",
+        "conditions": [{ "status": "Open", "due_date": "2026-09-25" }],
+        "expect": "open"
+      },
+      {
+        "why": "a condition with no due date is never overdue",
+        "po_status": "PO Approved - Ready for SAP",
+        "conditions": [{ "status": "Open", "due_date": null }],
+        "expect": "open"
+      },
+      {
+        "why": "a closed condition that was late is done, not overdue",
+        "po_status": "PO Approved - Ready for SAP",
+        "conditions": [{ "status": "Closed", "due_date": "2026-09-01" }],
+        "expect": "done"
+      },
+      {
+        "why": "nothing live on it and no condition ever is done",
+        "po_status": "PO Approved - Ready for SAP",
+        "conditions": [],
+        "expect": "done"
+      },
+      {
+        "why": "one live condition among closed ones keeps the order live",
+        "po_status": "PO Approved - Ready for SAP",
+        "conditions": [
+          { "status": "Closed", "due_date": "2026-09-01" },
+          { "status": "Open", "due_date": "2026-09-10" }
+        ],
+        "expect": "overdue"
+      }
+    ]
+  },
+  "timeline": {
+    "base": {
+      "rep": "Jaimon D",
+      "placed_at": "2026-09-24 10:00:00",
+      "commitment": "Cheque for 50,000 on Friday",
+      "gm_approved_by": "Rajiv",
+      "gm_approved_on": "2026-09-24 15:00:00"
+    },
+    "cases": [
+      {
+        "why": "reads oldest first: commitment, comments, approval, condition, answer",
+        "comments": [
+          { "author": "Pareeth", "author_role": "Sales Manager", "comment": "Paid late twice", "posted_on": "2026-09-24 12:00:00" },
+          { "author": "Jaimon D", "author_role": "Sales Rep", "comment": "Cheque collected", "posted_on": "2026-09-26 11:00:00" }
+        ],
+        "conditions": [
+          {
+            "condition": "Cheque for 50,000 on Friday",
+            "due_date": "2026-09-27",
+            "set_by": "Rajiv",
+            "set_on": "2026-09-24 15:00:00",
+            "response": "Cheque collected",
+            "responded_on": "2026-09-26 11:00:00",
+            "status": "Awaiting Review"
+          }
+        ],
+        "expect_kinds": ["commitment", "comment", "approved", "condition", "answer"],
+        "expect_texts": {
+          "condition": ["Condition: Cheque for 50,000 on Friday — due 2026-09-27"]
+        }
+      },
+      {
+        "why": "an answer in the thread is not repeated from the condition",
+        "comments": [
+          { "author": "Jaimon D", "author_role": "Sales Rep", "comment": "Cheque collected", "posted_on": "2026-09-26 11:00:00" }
+        ],
+        "conditions": [
+          { "condition": "x", "status": "Awaiting Review", "response": "Cheque collected", "responded_on": "2026-09-26 11:00:00" }
+        ],
+        "expect_texts": { "answer": ["Cheque collected"] }
+      },
+      {
+        "why": "an answer given before answers were kept on the order is read off the condition",
+        "comments": [],
+        "conditions": [
+          { "condition": "x", "status": "Awaiting Review", "response": "Paid 20,000", "responded_on": "2026-09-25 09:00:00" }
+        ],
+        "expect_texts": { "answer": ["Paid 20,000"] }
+      },
+      {
+        "why": "every answer is kept, not just the latest",
+        "comments": [
+          { "author": "Jaimon D", "author_role": "Sales Rep", "comment": "Half paid", "posted_on": "2026-09-25 09:00:00" },
+          { "author": "Rajiv", "author_role": "General Manager", "comment": "Sent back: the rest too", "posted_on": "2026-09-25 12:00:00" },
+          { "author": "Jaimon D", "author_role": "Sales Rep", "comment": "All paid", "posted_on": "2026-09-26 09:00:00" }
+        ],
+        "conditions": [{ "condition": "x", "status": "Awaiting Review", "response": "All paid" }],
+        "expect_texts": { "answer": ["Half paid", "All paid"] }
+      },
+      {
+        "why": "a closed condition ends the story with who closed it",
+        "comments": [],
+        "conditions": [
+          { "condition": "x", "status": "Closed", "set_on": "2026-09-24 15:00:00", "closed_by": "Rajiv", "closed_on": "2026-09-27 10:00:00", "close_note": "Cheque cleared" }
+        ],
+        "expect_last": { "kind": "closed", "who": "Rajiv", "text": "Closed the condition: Cheque cleared" }
+      }
+    ]
+  }
+}

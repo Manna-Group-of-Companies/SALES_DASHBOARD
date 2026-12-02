@@ -1,6 +1,6 @@
 {
   "about": "Where an order stands, stage by stage, and who the next step waits on (21 Nov 2026). Manager Approval -> GM Approval (escalated orders only) -> SAP Order Creation -> Pick List Generation -> Order Processing. Each stage is done, current, waiting, na (not applicable) or unknown. Read only from fields the apps, the SAP order sync and B1if already write; nothing is inferred.",
-  "why": "The GM and the sales managers asked for each order's real status: which SAP holds it, how far it has gone, and who has to act. A guessed stage is worse than none, so a stage is done only when a field says so, and an empty or unreadable field gives unknown or waiting. Implemented in client/src/domain/orderTrack.ts. The phone does not show this track yet; when it does, its implementation must load these cases.",
+  "why": "The GM and the sales managers asked for each order's real status: which SAP holds it, how far it has gone, and who has to act. A guessed stage is worse than none, so a stage is done only when a field says so, and an empty or unreadable field gives unknown or waiting. Implemented in client/src/domain/orderTrack.ts and, from 2 Dec 2026, in app/lib/core/order_track.dart for the GM's and sales managers' phones. Both load these cases, and the words under `wording`, so the phone and the dashboard say the same thing about an order.",
   "the_shape": {
     "order": "Raw Sales Order fields: custom_po_status, custom_gm_approved_by, custom_gm_approved_on, custom_mt_sales_order (Manna Treads SAP DocNum, PASS M), custom_mt_sync_error, custom_mt_invoice, custom_sap_sales_order (Hi-Tech SAP DocNum, PASS A or PASS H), custom_sap_sales_order_status, custom_sap_order_status (B1iF), custom_sap_invoice, custom_sap_sync_error.",
     "pick_lists": "The order's Manna Pick Lists as manna_pick_lists returns them, or null when they could not be read.",
@@ -479,6 +479,317 @@
       "limit": 200,
       "orders": ["SAL-1"],
       "expect": { "SAL-1": null }
+    }
+  ],
+  "wording": [
+    {
+      "why": "names both SAPs, and the day a pick list opens, two days before delivery",
+      "order": {
+        "custom_po_status": "PO Approved - Ready for SAP",
+        "custom_mt_sales_order": "590",
+        "custom_sap_sales_order": "569",
+        "transaction_date": "2026-11-20",
+        "delivery_date": "2026-12-10"
+      },
+      "pick_lists": [],
+      "today": "2026-12-02",
+      "rep": "Amjad Pr",
+      "expect": {
+        "notes": [
+          "Approved",
+          "No GM approval on record",
+          "Manna Treads SAP SO 590 · Hi-Tech SAP SO 569",
+          "Opens on 08-12-2026",
+          "After the pick list"
+        ],
+        "sap_line": "Manna Treads SAP SO 590 · Hi-Tech SAP SO 569",
+        "pick_list": "No pick list",
+        "action": "Make the pick list from 08-12-2026 (two days before delivery)",
+        "who": "rep"
+      }
+    },
+    {
+      "why": "says plainly when no SAP has it, and that the manager is next",
+      "order": {
+        "custom_po_status": "Pending Approval"
+      },
+      "pick_lists": [],
+      "rep": "Amjad Pr",
+      "expect": {
+        "notes": [
+          "Waiting for the manager",
+          "Not escalated",
+          "After approval",
+          "After approval",
+          "After the pick list"
+        ],
+        "sap_line": "Not in SAP yet",
+        "pick_list": "No pick list",
+        "action": "Approve, reject or send to the GM",
+        "who": "sales_manager"
+      }
+    },
+    {
+      "why": "names the GM and the day from the order's stamp, and how far the pick list has gone",
+      "order": {
+        "custom_po_status": "PO Approved - Ready for SAP",
+        "custom_sap_sales_order": "551",
+        "custom_gm_approved_by": "Rajiv",
+        "custom_gm_approved_on": "2026-11-19 22:06:36"
+      },
+      "pick_lists": [
+        {
+          "name": "PICK-5",
+          "sap_pick_list": "18",
+          "hitech_invoice": "500"
+        }
+      ],
+      "rep": "Amjad Pr",
+      "expect": {
+        "notes": [
+          "Sent to the GM",
+          "Approved by Rajiv · 19-11-2026",
+          "Hi-Tech SAP SO 551",
+          "PICK-5",
+          "Picking"
+        ],
+        "sap_line": "Hi-Tech SAP SO 551",
+        "pick_list": "PICK-5 · Hi-Tech invoice 500",
+        "action": "Waiting for Manna Treads' delivery for PICK-5",
+        "who": "office"
+      }
+    },
+    {
+      "why": "an order SAP has before approval says so, and keeps ERPNext's own status in the note",
+      "order": {
+        "custom_po_status": "Pending Approval",
+        "custom_mt_sales_order": "587",
+        "custom_mt_sync_error": "B1if has not made it"
+      },
+      "pick_lists": [],
+      "rep": "Amjad Pr",
+      "expect": {
+        "notes": [
+          "Passed in SAP · ERPNext still says Pending Approval",
+          "Not escalated",
+          "Manna Treads SAP SO 587 · sent before approval",
+          "After approval in ERPNext",
+          "After the pick list"
+        ],
+        "sap_line": "Manna Treads SAP SO 587",
+        "pick_list": "No pick list",
+        "action": "Hi-Tech's sales order not made: B1if has not made it",
+        "who": "office"
+      }
+    },
+    {
+      "why": "a rejected order SAP still holds is the office's to cancel in SAP",
+      "order": {
+        "custom_po_status": "Rejected",
+        "custom_sap_sales_order": "551"
+      },
+      "pick_lists": [],
+      "rep": "Amjad Pr",
+      "expect": {
+        "notes": [
+          "Rejected",
+          "Not known",
+          "Hi-Tech SAP SO 551 · sent before approval",
+          "After approval",
+          "After the pick list"
+        ],
+        "sap_line": "Hi-Tech SAP SO 551",
+        "pick_list": "No pick list",
+        "action": "Rejected, but Hi-Tech SAP SO 551 is still open — cancel it in SAP",
+        "who": "office"
+      }
+    },
+    {
+      "why": "an approved order the sync could not send says why",
+      "order": {
+        "custom_po_status": "PO Approved - Ready for SAP",
+        "custom_sap_sync_error": "Customer has no BP code"
+      },
+      "pick_lists": [],
+      "rep": "Amjad Pr",
+      "expect": {
+        "notes": [
+          "Approved",
+          "No GM approval on record",
+          "The SAP sync failed",
+          "After SAP",
+          "After the pick list"
+        ],
+        "sap_line": "Not in SAP yet",
+        "pick_list": "No pick list",
+        "action": "Fix the SAP sync: Customer has no BP code",
+        "who": "office"
+      }
+    },
+    {
+      "why": "an order older than pick lists is Hi-Tech's to pick in SAP",
+      "order": {
+        "custom_po_status": "PO Approved - Ready for SAP",
+        "custom_mt_sales_order": "590",
+        "custom_sap_sales_order": "569",
+        "transaction_date": "2026-11-01",
+        "delivery_date": "2026-11-05"
+      },
+      "pick_lists": [],
+      "today": "2026-12-02",
+      "pick_lists_since": "2026-11-13",
+      "rep": "Amjad Pr",
+      "expect": {
+        "notes": [
+          "Approved",
+          "No GM approval on record",
+          "Manna Treads SAP SO 590 · Hi-Tech SAP SO 569",
+          "Only orders from 13-11-2026 get one",
+          "After the pick list"
+        ],
+        "sap_line": "Manna Treads SAP SO 590 · Hi-Tech SAP SO 569",
+        "pick_list": "No pick list",
+        "action": "Older than pick lists — Hi-Tech picks it in SAP",
+        "who": "office"
+      }
+    },
+    {
+      "why": "an invoiced order names both invoices and waits on nobody",
+      "order": {
+        "custom_po_status": "PO Approved - Ready for SAP",
+        "custom_mt_sales_order": "590",
+        "custom_sap_sales_order": "569",
+        "custom_mt_invoice": "MT-566",
+        "custom_sap_invoice": "9002"
+      },
+      "pick_lists": [
+        {
+          "name": "PICK-8",
+          "sap_pick_list": "19",
+          "hitech_invoice": "501",
+          "mt_delivery": "12"
+        },
+        {
+          "name": "PICK-7",
+          "sap_pick_list": "18",
+          "hitech_invoice": "500",
+          "mt_delivery": "11"
+        }
+      ],
+      "rep": "Amjad Pr",
+      "expect": {
+        "notes": [
+          "Approved",
+          "No GM approval on record",
+          "Manna Treads SAP SO 590 · Hi-Tech SAP SO 569",
+          "2 pick lists",
+          "Invoice 9002 · Manna Treads invoice MT-566"
+        ],
+        "sap_line": "Manna Treads SAP SO 590 · Hi-Tech SAP SO 569",
+        "pick_list": "PICK-8 · Delivered · Manna Treads DN 12; PICK-7 · Delivered · Manna Treads DN 11",
+        "action": "None — the order is invoiced",
+        "who": null
+      }
+    },
+    {
+      "why": "a pick list SAP refused names the list and SAP's reason",
+      "order": {
+        "custom_po_status": "PO Approved - Ready for SAP",
+        "custom_sap_sales_order": "551"
+      },
+      "pick_lists": [
+        {
+          "name": "PICK-4",
+          "sap_pick_list": "18",
+          "sap_sync_error": "No stock in 01"
+        }
+      ],
+      "rep": "Amjad Pr",
+      "expect": {
+        "notes": [
+          "Approved",
+          "No GM approval on record",
+          "Hi-Tech SAP SO 551",
+          "PICK-4",
+          "Picking"
+        ],
+        "sap_line": "Hi-Tech SAP SO 551",
+        "pick_list": "PICK-4 · SAP refused it: No stock in 01",
+        "action": "Pick list PICK-4: No stock in 01",
+        "who": "office"
+      }
+    },
+    {
+      "why": "an order cancelled in SAP has no pick list and no next step",
+      "order": {
+        "custom_po_status": "PO Approved - Ready for SAP",
+        "custom_sap_sales_order": "401",
+        "custom_sap_sales_order_status": "bost_Cancelled"
+      },
+      "pick_lists": [],
+      "rep": "Amjad Pr",
+      "expect": {
+        "notes": [
+          "Approved",
+          "No GM approval on record",
+          "Hi-Tech SAP SO 401 · Cancelled in SAP",
+          "Order cancelled in SAP",
+          "Order cancelled in SAP"
+        ],
+        "sap_line": "Hi-Tech SAP SO 401",
+        "pick_list": "No pick list",
+        "action": "None — cancelled in SAP",
+        "who": null
+      }
+    },
+    {
+      "why": "pick lists that could not be read are not known, never 'no pick list'",
+      "order": {
+        "custom_po_status": "PO Approved - Ready for SAP",
+        "custom_sap_sales_order": "551"
+      },
+      "pick_lists": null,
+      "rep": "Amjad Pr",
+      "expect": {
+        "notes": [
+          "Approved",
+          "No GM approval on record",
+          "Hi-Tech SAP SO 551",
+          "Pick lists could not be read",
+          "After the pick list"
+        ],
+        "sap_line": "Hi-Tech SAP SO 551",
+        "pick_list": "Not known",
+        "action": "Not known — pick lists could not be read",
+        "who": null
+      }
+    },
+    {
+      "why": "a cancelled pick list is counted, not shown as made",
+      "order": {
+        "custom_po_status": "PO Approved - Ready for SAP",
+        "custom_sap_sales_order": "551"
+      },
+      "pick_lists": [
+        {
+          "name": "PICK-1",
+          "status": "Cancelled"
+        }
+      ],
+      "rep": "Amjad Pr",
+      "expect": {
+        "notes": [
+          "Approved",
+          "No GM approval on record",
+          "Hi-Tech SAP SO 551",
+          "Not made yet",
+          "After the pick list"
+        ],
+        "sap_line": "Hi-Tech SAP SO 551",
+        "pick_list": "No pick list (1 cancelled)",
+        "action": "Make the pick list",
+        "who": "rep"
+      }
     }
   ]
 }

@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:manna_field_sales/core/app_bus.dart';
 import 'package:manna_field_sales/core/attendance_rules.dart';
 import 'package:manna_field_sales/core/constants.dart';
+import 'package:manna_field_sales/core/gm_home.dart';
 import 'package:manna_field_sales/core/errors.dart';
 import 'package:manna_field_sales/core/responsive.dart';
 import 'package:manna_field_sales/core/sales_target.dart';
@@ -25,6 +26,8 @@ import 'package:manna_field_sales/screens/leave/hr_add_leave_screen.dart';
 import 'package:manna_field_sales/screens/leave/leave_approvals_screen.dart';
 import 'package:manna_field_sales/screens/leave/leave_screen.dart';
 import 'package:manna_field_sales/screens/manager/gm_approvals_screen.dart';
+import 'package:manna_field_sales/screens/manager/gm_follow_up_screen.dart';
+import 'package:manna_field_sales/screens/manager/gm_product_sales_screen.dart';
 import 'package:manna_field_sales/screens/home/update_sheet.dart';
 import 'package:manna_field_sales/screens/manager/manager_dashboard_screen.dart';
 import 'package:manna_field_sales/screens/manager/manager_targets_screen.dart';
@@ -822,24 +825,29 @@ class _HomeDashboardState extends State<HomeDashboard>
     final tiles = <_Tile>[
       // A Manager tile sat here too until 11 Oct 2026. The black bar at the
       // top is the one way in; two was clutter.
-      if (Session.I.isGM)
-        _Tile('GM Approvals', Icons.gavel,
-                () => _go(const GMApprovalsScreen())),
-      // A manager has it behind the Manager bar; a GM who is not one would
-      // have no way in, and the GM approves for reps with no team.
-      if (Session.I.isGM && !Session.I.isManager)
-        _Tile('Item Request Approvals', Icons.add_box_outlined,
-                () => _go(const ItemRequestApprovalsScreen())),
-      // 31-40 days come to the GM, and the GM decides for reps with no team
-      // (16 Nov 2026). A manager has it behind the Manager bar.
-      if (Session.I.isGM && !Session.I.isManager)
-        _Tile('Credit Period Requests', Icons.event_repeat,
-                () => _go(const CreditPeriodRequestsScreen())),
-      // The 10-day payment commitments (17 Nov 2026; they replaced the
-      // temporary credit extensions): missed ones send orders to the GM.
-      if (Session.I.isGM && !Session.I.isManager)
-        _Tile('Payment Commitments', Icons.add_card,
-                () => _go(const PaymentCommitmentsScreen())),
+      // The dashboard's OVERVIEW sidebar, in its order (core/gm_home.dart).
+      // Item requests: the GM approves for reps with no team. Credit periods:
+      // 31-40 days come to the GM (16 Nov 2026). Payment commitments: missed
+      // ones send orders to the GM (17 Nov 2026). Team Targets: every team,
+      // read-only. Follow-up and Product Sales: 2 Dec 2026.
+      for (final e in gmHomeEntries(
+          isGM: Session.I.isGM, isManager: Session.I.isManager))
+        switch (e) {
+          GmEntry.escalated => _Tile(e.label, Icons.gavel,
+              () => _go(const GMApprovalsScreen())),
+          GmEntry.followUp => _Tile(e.label, Icons.checklist_rtl,
+              () => _go(const GMFollowUpScreen())),
+          GmEntry.itemRequests => _Tile(e.label, Icons.add_box_outlined,
+              () => _go(const ItemRequestApprovalsScreen())),
+          GmEntry.creditPeriods => _Tile(e.label, Icons.event_repeat,
+              () => _go(const CreditPeriodRequestsScreen())),
+          GmEntry.paymentCommitments => _Tile(e.label, Icons.add_card,
+              () => _go(const PaymentCommitmentsScreen())),
+          GmEntry.teamTargets => _Tile(e.label, Icons.bar_chart,
+              () => _go(const ManagerTargetsScreen())),
+          GmEntry.productSales => _Tile(e.label, Icons.inventory_2_outlined,
+              () => _go(const GMProductSalesScreen())),
+        },
       if (isRep || Session.I.isManager || Session.I.isGM || Session.I.isHR)
         _Tile('Day Map', Icons.pin_drop, () => _go(const DayMapScreen())),
       // Sits above everything else a rep does: an order nobody has received is

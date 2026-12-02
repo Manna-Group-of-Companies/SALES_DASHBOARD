@@ -51,6 +51,10 @@ class InvoicedLine {
 /// A rep's target for the month and what SAP has invoiced against it.
 class TargetRow {
   final String salesPerson;
+
+  /// The rep's team. The GM sees every team and filters by it (5 Nov 2026 on
+  /// the dashboard, 2 Dec 2026 on the GM's phone).
+  final String team;
   final String currency;
   final String? targetName;
   final double targetAmount;
@@ -73,6 +77,7 @@ class TargetRow {
 
   const TargetRow({
     required this.salesPerson,
+    this.team = '',
     this.currency = 'INR',
     this.targetName,
     required this.targetAmount,
@@ -93,6 +98,7 @@ class TargetRow {
     final unit = '${m['target_unit'] ?? ''}';
     return TargetRow(
       salesPerson: '${m['sales_person'] ?? ''}',
+      team: '${m['team'] ?? ''}' == 'null' ? '' : '${m['team'] ?? ''}',
       currency: '${m['currency'] ?? 'INR'}',
       targetName: m['target_name'] as String?,
       targetAmount: _num(m['target_amount']),

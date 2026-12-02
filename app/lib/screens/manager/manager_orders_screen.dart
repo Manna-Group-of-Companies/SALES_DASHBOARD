@@ -13,12 +13,15 @@ import 'package:flutter/material.dart';
 
 import 'package:manna_field_sales/core/payment_commitment.dart';
 import 'package:manna_field_sales/core/order_rules.dart';
+import 'package:manna_field_sales/core/pick_list.dart';
 import 'package:manna_field_sales/core/sap_order_state.dart';
 import 'package:manna_field_sales/core/server_clock.dart';
 import 'package:manna_field_sales/core/session.dart';
 import 'package:manna_field_sales/screens/manager/manager_order_review_screen.dart';
 import 'package:manna_field_sales/screens/manager/manager_ui.dart';
 import 'package:manna_field_sales/services/api.dart';
+import 'package:manna_field_sales/core/order_track.dart';
+import 'package:manna_field_sales/widgets/order_track_view.dart';
 import 'package:manna_field_sales/widgets/sync_all_button.dart';
 
 /// A Monday-to-Sunday window, with a label a human recognises.
@@ -73,6 +76,31 @@ Tone _stageTone(String stage) => switch (stage) {
       kStageGm => Tone.info,
       _ => Tone.warn,
     };
+
+/// The stage a Sales Order card shows, and why when it is not ERPNext's.
+///
+/// An order SAP already holds while ERPNext still waits to approve it reads
+/// SAP Pushed, with ERPNext's own status in the tooltip, as the dashboard's
+/// Team Orders has since 24 Nov 2026 (the user). Only a row read with the
+/// track's fields can know that; any other keeps the stage from its status.
+({String stage, String? why}) orderCardStage(Map<String, dynamic> r) {
+  final po = textOf(r['custom_po_status']);
+  final t = r['_track'];
+  if (t is OrderTrack && t.sentBeforeApproval && po != 'Rejected') {
+    return (
+      stage: kStagePushed,
+      why: 'In SAP before approval - ERPNext still says $po',
+    );
+  }
+  return (
+    stage: pcOrderStage(
+        poStatus: po,
+        pushed: r['_pushed'] == true ||
+            textOf(r['custom_sap_sales_order']).isNotEmpty,
+        commitment: '${r['_pc_status'] ?? ''}'),
+    why: null,
+  );
+}
 
 /// The pill on an order card: its words and how worried to look.
 (String, Tone) orderPill(Map<String, dynamic> r) {
@@ -138,7 +166,11 @@ class OrderCard extends StatelessWidget {
         const SizedBox(height: 4),
         Text(
             [
-              if (sapNo.isNotEmpty) 'SAP $sapNo' else 'Not in SAP yet',
+              // Hi-Tech's SAP number once it has one, else the ERPNext name,
+              // as the dashboard's Team Orders. Never "Not in SAP yet": that
+              // was false for an order only Manna Treads' SAP holds, and the
+              // track line below says where it stands.
+              if (sapNo.isNotEmpty) 'SAP $sapNo' else textOf(r['name']),
               textOf(r['custom_sales_person']),
               shortDate(r['transaction_date']),
               if (r['_outstanding'] is num) 'Outstanding ${money(numOf(r['_outstanding']))}',
@@ -152,11 +184,9 @@ class OrderCard extends StatelessWidget {
           // the stage still reads from the order itself.
           if (r['is_lead'] != true && bucketOf(r) != OrderBucket.cancelled)
             Builder(builder: (_) {
-              final stage = pcOrderStage(
-                  poStatus: textOf(r['custom_po_status']),
-                  pushed: r['_pushed'] == true || textOf(r['custom_sap_sales_order']).isNotEmpty,
-                  commitment: '${r['_pc_status'] ?? ''}');
-              return StatusPill(stage, tone: _stageTone(stage));
+              final s = orderCardStage(r);
+              final pill = StatusPill(s.stage, tone: _stageTone(s.stage));
+              return s.why == null ? pill : Tooltip(message: s.why!, child: pill);
             })
           else
             StatusPill(pill, tone: tone),
@@ -167,6 +197,15 @@ class OrderCard extends StatelessWidget {
           const Spacer(),
           if (trailingNote != null) trailingNote!,
         ]),
+        // Where it stands in SAP and who acts next (2 Dec 2026), as the
+        // dashboard's Team Orders shows it. Only on a row read with the SAP
+        // fields; see attachTracks.
+        if (r['_track'] is OrderTrack) ...[
+          const Divider(height: 18),
+          OrderTrackLine(
+              track: r['_track'] as OrderTrack,
+              rep: textOf(r['custom_sales_person'])),
+        ],
         if (approved && r['is_lead'] != true) ...[
           const SizedBox(height: 8),
           Row(children: [
@@ -239,7 +278,14 @@ class _TeamOrdersViewState extends State<TeamOrdersView> {
   /// customer's outstanding (17 Nov 2026). Those two are extras: a list that
   /// cannot read them still lists.
   Future<List<Map<String, dynamic>>> _load() async {
-    final rows = await Api.getTeamOrders(from: _week.from, to: _week.to);
+    final read = await Future.wait<Object?>([
+      Api.getTeamOrders(from: _week.from, to: _week.to),
+      Api.pickListsOrNull(),
+      Api.pickListsSince(),
+    ]);
+    final rows = read[0] as List<Map<String, dynamic>>;
+    attachTracks(rows, read[1] as List<PickList>?,
+        pickListsSince: read[2] as String);
     final orders = [for (final r in rows) if (r['is_lead'] != true) '${r['name']}'];
     try {
       final results = await Future.wait([

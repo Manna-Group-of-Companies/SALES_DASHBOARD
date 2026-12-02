@@ -4,6 +4,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:manna_field_sales/core/order_track.dart';
+import 'package:manna_field_sales/core/payment_commitment.dart';
 import 'package:manna_field_sales/core/sap_order_state.dart';
 import 'package:manna_field_sales/core/session.dart';
 import 'package:manna_field_sales/screens/manager/manager_orders_screen.dart';
@@ -98,5 +100,75 @@ void main() {
     ));
     expect(t.takeException(), isNull);
     expect(find.text('SAP 485 · Amjad Pr · 11 Oct'), findsOneWidget);
+  });
+
+  // The card said "Not in SAP yet" and "Pending Manager Approval" over a track
+  // line naming the Manna Treads SAP order (found in review, 2 Dec 2026), as
+  // for the orders the SAP server's sync sent early on 18 and 23 Nov 2026.
+  group("what an order card says about SAP (as the dashboard's Team Orders)", () {
+    Map<String, dynamic> row(Map<String, dynamic> o, {bool track = true}) => {
+          ...o,
+          if (track) '_track': orderTrack(o, pickLists: const []),
+        };
+
+    test("an order SAP holds before approval reads SAP Pushed, ERPNext's status in the tooltip",
+        () {
+      final s = orderCardStage(row(
+          {'custom_po_status': 'Pending Approval', 'custom_mt_sales_order': '591'}));
+      expect(s.stage, kStagePushed);
+      expect(s.why, 'In SAP before approval - ERPNext still says Pending Approval');
+      final gm = orderCardStage(row(
+          {'custom_po_status': 'Pending GM Approval', 'custom_sap_sales_order': '600'}));
+      expect(gm.stage, kStagePushed);
+      expect(gm.why, 'In SAP before approval - ERPNext still says Pending GM Approval');
+    });
+
+    test('a rejected order stays Rejected though SAP still holds it', () {
+      final s = orderCardStage(
+          row({'custom_po_status': 'Rejected', 'custom_mt_sales_order': '591'}));
+      expect(s.stage, kStageRejected);
+      expect(s.why, isNull);
+    });
+
+    test('a row read without the track fields keeps the stage from its status', () {
+      final s = orderCardStage(row(
+          {'custom_po_status': 'Pending Approval', 'custom_mt_sales_order': '591'},
+          track: false));
+      expect(s.stage, kStageManager);
+      expect(s.why, isNull);
+    });
+
+    test('an approved order in SAP is SAP Pushed with nothing to explain', () {
+      final s = orderCardStage(row({
+        'custom_po_status': 'PO Approved - Ready for SAP',
+        'custom_sap_sales_order': '551',
+      }));
+      expect(s.stage, kStagePushed);
+      expect(s.why, isNull);
+    });
+
+    testWidgets("an order Hi-Tech's SAP has not got shows its ERPNext name, never 'Not in SAP yet'",
+        (t) async {
+      await t.pumpWidget(MaterialApp(
+        home: Scaffold(
+          body: ListView(children: [
+            OrderCard(
+              order: const {
+                'name': 'SAL-ORD-2026-00172',
+                'customer': 'Rollex',
+                'custom_sales_person': 'Amjad Pr',
+                'grand_total': 1000,
+                'transaction_date': '2026-11-23',
+                'custom_po_status': 'Pending Approval',
+                'custom_mt_sales_order': '591',
+              },
+              onTap: () {},
+            ),
+          ]),
+        ),
+      ));
+      expect(find.text('SAL-ORD-2026-00172 · Amjad Pr · 23 Nov'), findsOneWidget);
+      expect(find.textContaining('Not in SAP'), findsNothing);
+    });
   });
 }
