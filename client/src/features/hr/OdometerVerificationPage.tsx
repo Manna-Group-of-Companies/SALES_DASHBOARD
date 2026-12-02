@@ -25,6 +25,7 @@ import {
   IMPLAUSIBLE_DAILY_KM,
   legClaim,
   legDistance,
+  missingStartReading,
   needsCheck,
   rateFor,
 } from '@/domain/trips';
@@ -356,13 +357,26 @@ function LegCard({
   const currentDistance = legDistance(leg);
   const currentClaim = legClaim(leg, rates);
 
-  // What the claim becomes if this outcome is saved.
-  const nextDistance =
+  // What the claim becomes if this outcome is saved, priced by the rule that
+  // will price it (legDistance) on the leg as `verifyLeg` writes it. "Verified"
+  // copies the typed readings, so with a blank start it pays nothing; this
+  // preview used to show the end reading itself as the distance.
+  const asSaved: TripLeg | null =
     outcome === 'corrected' && start > 0 && end > 0
-      ? Math.max(0, end - start)
+      ? { ...leg, notVerified: true, actualStartOdometer: start, actualEndOdometer: end }
       : outcome === 'verified'
-        ? Math.max(0, (leg.endOdometer || 0) - (leg.startOdometer || 0))
-        : currentDistance;
+        ? {
+            ...leg,
+            notVerified: false,
+            actualStartOdometer: leg.startOdometer,
+            actualEndOdometer: leg.endOdometer,
+          }
+        : null;
+  const nextDistance = asSaved ? legDistance(asSaved) : currentDistance;
+  // A blank typed start cannot be "matched" by a photo: HR reads it off the
+  // photo and enters it under "photo differs". Ticking Verified instead would
+  // leave the leg at 0 km and in this list for good (needsCheck).
+  const typedStartMissing = leg.hasOdometer && leg.endOdometer > 0 && !(leg.startOdometer > 0);
   const nextClaim = Math.round(nextDistance * rate * 100) / 100;
   const delta = Math.round((nextClaim - currentClaim) * 100) / 100;
 
@@ -408,6 +422,7 @@ function LegCard({
           <Badge tone="neutral">{leg.mode}</Badge>
           {leg.vehicleNo && <Badge tone="neutral">#{leg.vehicleNo}</Badge>}
           {isImplausible(leg) && <Badge tone="danger">impossible distance</Badge>}
+          {missingStartReading(leg) && <Badge tone="danger">no start reading</Badge>}
           {awaitingCorrection(leg) && <Badge tone="warn">awaiting reading</Badge>}
           {state === 'verified' && <Badge tone="ok">verified</Badge>}
           <Button
@@ -560,8 +575,14 @@ function LegCard({
             </tbody>
           </table>
 
-          {state === 'verified' && !dirty && (
+          {state === 'verified' && !dirty && !missingStartReading(leg) && (
             <p className="note">Checked against the photo — the readings agree.</p>
+          )}
+          {missingStartReading(leg) && !dirty && (
+            <p className="note">
+              No start reading, so this leg pays 0 km. Read the start off the photo and enter it
+              under “Not verified — photo differs”.
+            </p>
           )}
           {reading.corrected && !dirty && (
             <p className="note">Priced from HR's corrected readings, not the rep's.</p>
@@ -580,6 +601,7 @@ function LegCard({
                 <input
                   type="checkbox"
                   checked={outcome === 'verified'}
+                  disabled={typedStartMissing && outcome !== 'verified'}
                   onChange={(e) => setOutcome(e.target.checked ? 'verified' : 'unchecked')}
                 />
                 Verified — photo matches the typed reading

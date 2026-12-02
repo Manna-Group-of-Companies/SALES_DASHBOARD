@@ -37,6 +37,7 @@ import {
   rateFor,
   travelClaim,
   tripClaim,
+  tripDistance,
 } from '@/domain/trips';
 import { clockOf, shiftIso } from '@/domain/attendance';
 import { formatDate } from '@/domain/orderRules';
@@ -310,7 +311,12 @@ export function TripDetailPage() {
           )}
 
           <div className="tiles">
-            <Tile label="Distance" value={`${trip.distanceKm} km`} foot={trip.costBasis ?? '—'} />
+            {/*
+              From the legs, like the claim beside it: the stored total still
+              counts a leg with no start reading at its end reading, which the
+              claim pays as 0 km.
+            */}
+            <Tile label="Distance" value={`${tripDistance(trip)} km`} foot={trip.costBasis ?? '—'} />
             <Tile label="Travel claim" value={money(travelClaim(trip, rates), 2)} foot="Legs × per-km rate" />
             <Tile label="Out of pocket" value={money(outOfPocket(trip), 2)} foot={`D.A ${money(dailyAllowance(trip), 0)} · bills ${money(billedExpenses(trip), 0)}`} />
             <Tile label="Total claim" value={money(tripClaim(trip, rates), 2)} tone="ok" foot="Travel + out of pocket" />
