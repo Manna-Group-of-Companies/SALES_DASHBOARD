@@ -161,12 +161,32 @@ export function effectiveReading(leg: TripLeg): Reading {
   return { start: leg.startOdometer, end: leg.endOdometer, corrected: false };
 }
 
-/** Distance for one leg, in km. Never negative. */
+/**
+ * Distance for one leg, in km. Never negative.
+ *
+ * Only a start and an end reading make a measurement. With one of them
+ * missing, the stored `leg_distance_km` cannot be trusted: the phone wrote it
+ * as end − 0, and TRP-01152 claimed 3,907 km that way for a 6 km day. Such a
+ * leg counts as zero until HR enters the missing reading. Pinned by
+ * `shared/fixtures/leg_distance.json`.
+ */
 export function legDistance(leg: TripLeg): number {
   if (!leg.hasOdometer) return Math.max(0, leg.distanceKm);
   const { start, end } = effectiveReading(leg);
-  if (!(start > 0 && end > 0)) return Math.max(0, leg.distanceKm);
-  return Math.max(0, round1(end - start));
+  if (start > 0 && end > 0) return Math.max(0, round1(end - start));
+  // Neither reading: an older leg recorded as a bare distance.
+  if (!(start > 0) && !(end > 0)) return Math.max(0, leg.distanceKm);
+  return 0;
+}
+
+/**
+ * An odometer leg that has ended with no start reading. It pays nothing
+ * (see `legDistance`) and needs HR to read the start off the photo.
+ */
+export function missingStartReading(leg: TripLeg): boolean {
+  if (!leg.hasOdometer) return false;
+  const { start, end } = effectiveReading(leg);
+  return end > 0 && !(start > 0);
 }
 
 /** Has HR flagged this leg but not yet supplied the real numbers? */
@@ -178,6 +198,7 @@ export function awaitingCorrection(leg: TripLeg): boolean {
 export function needsCheck(leg: TripLeg): boolean {
   if (!leg.hasOdometer) return false;
   if (legDistance(leg) > IMPLAUSIBLE_DAILY_KM) return true;
+  if (missingStartReading(leg)) return true;
   if (leg.notVerified) return true;
   // Already confirmed against the photo — no longer anybody's work.
   if (isVerified(leg)) return false;

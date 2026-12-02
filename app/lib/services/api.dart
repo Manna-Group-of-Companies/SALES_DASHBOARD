@@ -5837,16 +5837,13 @@ class Api {
   }
 
   static double _legDist(Map l) {
-    final hasOdo = (l['has_odometer'] ?? 1) == 1;
-    final s = (l['start_odometer'] is num)
-        ? (l['start_odometer'] as num).toDouble()
-        : 0.0;
-    final e =
-    (l['end_odometer'] is num) ? (l['end_odometer'] as num).toDouble() : 0.0;
-    if (hasOdo && e > s) return e - s;
-    return (l['leg_distance_km'] is num)
-        ? (l['leg_distance_km'] as num).toDouble()
-        : 0.0;
+    double n(String k) => (l[k] is num) ? (l[k] as num).toDouble() : 0.0;
+    return legKmFromReadings(
+      hasOdometer: (l['has_odometer'] ?? 1) == 1,
+      start: n('start_odometer'),
+      end: n('end_odometer'),
+      storedKm: n('leg_distance_km'),
+    );
   }
 
   // Replace the trip's vehicle legs and recompute distance + cost estimate.

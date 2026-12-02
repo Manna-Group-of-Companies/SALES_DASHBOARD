@@ -286,6 +286,7 @@ class _TripDetailScreenState extends State<TripDetailScreen> {
                   TextField(
                       controller: startOdo,
                       keyboardType: TextInputType.number,
+                      onChanged: (_) => setL(() {}),
                       decoration: const InputDecoration(
                           labelText: 'Start odometer')),
                 ],
@@ -339,11 +340,15 @@ class _TripDetailScreenState extends State<TripDetailScreen> {
                   child: const Text('Cancel')),
               FilledButton(
                   // Held until the photo has gone (or is kept to go): see
-                  // canSaveOdometerLeg.
+                  // canSaveOdometerLeg. And held without a start reading: a
+                  // blank one saved as 0, and the end reading alone was then
+                  // paid as the distance — 3,907 km on TRP-01152.
                   onPressed: canSaveOdometerLeg(
-                          odometerLeg: odoMode,
-                          photoReady: startReady,
-                          uploading: startUploading)
+                              odometerLeg: odoMode,
+                              photoReady: startReady,
+                              uploading: startUploading) &&
+                          (!odoMode ||
+                              (double.tryParse(startOdo.text.trim()) ?? 0) > 0)
                       ? () => Navigator.pop(ctx, true)
                       : null,
                   child: const Text('Start')),
@@ -381,8 +386,13 @@ class _TripDetailScreenState extends State<TripDetailScreen> {
 
   // Headline shown while ending a leg: distance and, when a rate is set for
   // the mode, what that distance is worth.
-  String _legEstimateLine(double km, double rate, bool valid) {
-    if (!valid) return 'Enter a reading higher than the start odometer.';
+  String _legEstimateLine(double km, double rate, bool valid,
+      {double startO = 1}) {
+    if (!valid) {
+      return startO <= 0
+          ? 'This leg has no start reading. Edit the leg and enter it first.'
+          : 'Enter a reading higher than the start odometer.';
+    }
     final dist = '${km.toStringAsFixed(0)} km';
     if (rate <= 0) return '$dist — no per-km rate set for this mode';
     return '$dist  ·  ₹${(km * rate).toStringAsFixed(0)}';
@@ -407,7 +417,9 @@ class _TripDetailScreenState extends State<TripDetailScreen> {
       context: context,
       builder: (_) => StatefulBuilder(builder: (ctx, setL) {
         final typed = double.tryParse(endOdo.text.trim()) ?? 0;
-        final valid = typed > startO;
+        // No start reading means no distance to end at: anything above 0
+        // used to pass, and paid the end reading itself (TRP-01152).
+        final valid = startO > 0 && typed > startO;
         final km = valid ? typed - startO : 0.0;
         return AlertDialog(
           title: const Text('End vehicle leg'),
@@ -451,7 +463,7 @@ class _TripDetailScreenState extends State<TripDetailScreen> {
               child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(_legEstimateLine(km, rate, valid),
+                    Text(_legEstimateLine(km, rate, valid, startO: startO),
                         style: const TextStyle(
                             fontWeight: FontWeight.w600, fontSize: 15)),
                     if (valid && rate > 0)
@@ -484,7 +496,7 @@ class _TripDetailScreenState extends State<TripDetailScreen> {
     );
     if (ok != true) return;
     final endO = double.tryParse(endOdo.text.trim()) ?? 0;
-    if (endO <= startO) {
+    if (startO <= 0 || endO <= startO) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(
             content: Text(

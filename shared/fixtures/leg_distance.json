@@ -1,0 +1,46 @@
+{
+  "rule": "A leg's kilometres, from its typed odometer readings. Only a start AND an end reading make a measurement; one reading alone is not a distance and counts as zero until somebody supplies the other. A leg with no odometer, or an odometer leg with neither reading (older legs), keeps its stored leg_distance_km. HR's corrected readings (custom_actual_*) are left out here: the dashboard honours them and the phone does not read them.",
+  "why": "Found on 30 November 2026 from TRP-01152. The rep's second leg was saved with a blank start odometer (stored as 0) and ended at 3907, so both apps took 3907 - 0 = 3907 km. At the Own Vehicle rate that is Rs 27,349 for a day whose only real leg was 6 km by bike.",
+  "cases": [
+    {
+      "why": "both readings: the distance is end minus start",
+      "has_odometer": 1, "start": 1000, "end": 1053, "stored_km": 53,
+      "expect_km": 53
+    },
+    {
+      "why": "TRP-01152: an end reading with no start reading is not 3907 km, it is nothing yet",
+      "has_odometer": 1, "start": 0, "end": 3907, "stored_km": 3907,
+      "expect_km": 0
+    },
+    {
+      "why": "a leg still running has a start and no end, and has earned nothing yet",
+      "has_odometer": 1, "start": 3901, "end": 0, "stored_km": 0,
+      "expect_km": 0
+    },
+    {
+      "why": "an end below the start is a typing mistake, not a distance, and pays nothing rather than the old figure",
+      "has_odometer": 1, "start": 1053, "end": 1000, "stored_km": 53,
+      "expect_km": 0
+    },
+    {
+      "why": "an odometer leg with neither reading keeps its stored distance (older legs were recorded that way)",
+      "has_odometer": 1, "start": 0, "end": 0, "stored_km": 12,
+      "expect_km": 12
+    },
+    {
+      "why": "a leg with no odometer, such as Mixed or Bus, keeps its stored distance",
+      "has_odometer": 0, "start": 0, "end": 0, "stored_km": 50,
+      "expect_km": 50
+    },
+    {
+      "why": "readings left on a no-odometer leg are ignored",
+      "has_odometer": 0, "start": 0, "end": 3907, "stored_km": 0,
+      "expect_km": 0
+    },
+    {
+      "why": "a fractional reading is rounded to one decimal",
+      "has_odometer": 1, "start": 1000.25, "end": 1010.5, "stored_km": 0,
+      "expect_km": 10.3
+    }
+  ]
+}

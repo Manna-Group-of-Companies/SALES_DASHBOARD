@@ -72,6 +72,27 @@ double _round(double v, int places) {
   return (v * f).round() / f;
 }
 
+/// A leg's kilometres from its typed odometer readings.
+///
+/// Only a start and an end make a measurement. One reading alone counts as
+/// zero: TRP-01152 had a leg saved with a blank start (0) and ended at 3907,
+/// and this paid it as 3,907 km for a 6 km day. A leg with no odometer, or an
+/// older one with neither reading, keeps [storedKm]. An end below the start
+/// counts as zero too, not the old figure: a typo should not be paid. Pinned
+/// by `shared/fixtures/leg_distance.json`, which the dashboard reads too.
+double legKmFromReadings({
+  required bool hasOdometer,
+  required double start,
+  required double end,
+  required double storedKm,
+}) {
+  final stored = storedKm < 0 ? 0.0 : storedKm;
+  if (!hasOdometer) return stored;
+  if (start > 0 && end > 0) return end > start ? _round(end - start, 1) : 0.0;
+  if (start <= 0 && end <= 0) return stored;
+  return 0.0;
+}
+
 /// Money for one leg: distance at its own mode's rate, plus a Mixed fare.
 double legClaim(TripLegInput leg, double Function(String?) rateFor) {
   final perKm = leg.km * rateFor(leg.mode);

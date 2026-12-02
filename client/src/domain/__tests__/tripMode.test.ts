@@ -31,8 +31,9 @@ const leg = (mode: string, km: number): TripLeg =>
     id: `L-${mode}-${km}`,
     mode,
     hasOdometer: true,
-    startOdometer: 0,
-    endOdometer: km,
+    // Real readings: a start of 0 is no reading at all, and pays nothing.
+    startOdometer: 1000,
+    endOdometer: 1000 + km,
     distanceKm: km,
     actualStartOdometer: 0,
     actualEndOdometer: 0,

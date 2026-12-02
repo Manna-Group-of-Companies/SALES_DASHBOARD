@@ -34,6 +34,7 @@ import {
   costPerHead,
   dailyAllowance,
   isImplausible,
+  missingStartReading,
   outOfPocket,
   participationOf,
   rateFor,
@@ -377,7 +378,15 @@ function TripRow({
         <PhotoReading leg={leg} which="end" />
       </td>
       <td className="right num">
-        {tripDistance(trip)} km{leg && isImplausible(leg) ? ' ⚠' : ''}
+        {tripDistance(trip)} km
+        {/* Any leg, not just the first: on TRP-01152 the bad one was the second. */}
+        {trip.legs.some(missingStartReading) ? (
+          <span title="A leg ended with no start reading. It counts as 0 km until the start is read off the photo.">
+            {' '}⚠
+          </span>
+        ) : trip.legs.some(isImplausible) ? (
+          ' ⚠'
+        ) : null}
       </td>
       <td className="right num">{rate ? money(rate, 2) : '—'}</td>
       <td className="right num">{joined ? dash() : money(dailyAllowance(trip), 0)}</td>
