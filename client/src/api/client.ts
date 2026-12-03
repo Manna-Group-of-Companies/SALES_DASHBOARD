@@ -97,7 +97,10 @@ import {
 } from '@/domain/trips';
 import { allItemsReady, firstStage, isTerminalStage } from '@/domain/processStages';
 import { round2 } from '@/domain/productRules';
-import { unitRateFor } from '@/domain/solutionLine';
+import { unitRateFor, weightUnit } from '@/domain/solutionLine';
+import { packsText } from '@/domain/accountantView';
+import type { PlantLine, PlantOrder } from '@/domain/plantBoard';
+import { addDays, isoDate } from '@/domain/weeks';
 
 import { frappeNow, noteServerDate, serverNow } from '@/domain/serverClock';
 import { getOrderRoute } from './paymentCommitments';
@@ -4155,6 +4158,91 @@ async function listProductionQueue(
   });
 }
 
+/**
+ * Lines already read for the plant screen, by `order|modified`. The screen
+ * re-reads every minute; an order's lines are fetched again only when the
+ * order itself has changed, so a quiet minute costs one list request.
+ */
+const plantLineCache = new Map<string, PlantLine[]>();
+
+function toPlantLine(l: OrderLine): PlantLine {
+  const unit = weightUnit(l.category);
+  return {
+    itemName: l.itemName,
+    packs: packsText({ rolls: l.rolls || l.qty, qty: l.qty, category: l.category }, l.totalWeight),
+    weight: l.totalWeight,
+    unit,
+    packingNote: l.packingNote,
+  };
+}
+
+/**
+ * The plant screen (3 Dec 2026): every APPROVED order, from the moment of
+ * approval whether or not SAP has it yet, with its lines. Bounded to orders
+ * raised in the last 120 days; ERPNext-cancelled documents are left out.
+ * Like the queue, the customer is read only for the route and dropped.
+ */
+async function listPlantBoard(unit?: string): Promise<PlantOrder[]> {
+  const since = isoDate(addDays(serverNow(), -120));
+  const filters: Filter[] = [
+    [SALES_ORDER_FIELD.poStatus, '=', PO_STATUS.approved],
+    ['docstatus', '!=', 2],
+    [SALES_ORDER_FIELD.placedOn, '>=', since],
+  ];
+  if (unit) filters.push([SALES_ORDER_FIELD.unit, '=', unit]);
+
+  const rows = await listDocs<Record<string, unknown>>(DOCTYPE.salesOrder, {
+    fields: ['name', 'modified', ...Object.values(SALES_ORDER_FIELD)],
+    filters,
+    orderBy: `${SALES_ORDER_FIELD.deliveryDate} asc`,
+    limit: 0,
+  });
+
+  const parties = await listSalesCustomers().catch(() => []);
+  const routeOf = new Map(parties.map((c) => [c.id, c.route]));
+
+  // Lines for orders not read before, or changed since; six at a time.
+  const keyOf = (r: Record<string, unknown>) => `${String(r.name)}|${String(r.modified ?? '')}`;
+  const missing = rows.filter((r) => !plantLineCache.has(keyOf(r)));
+  for (let i = 0; i < missing.length; i += 6) {
+    await Promise.all(
+      missing.slice(i, i + 6).map(async (r) => {
+        try {
+          const doc = await getDoc<Record<string, unknown>>(DOCTYPE.salesOrder, String(r.name));
+          const items = Array.isArray(doc.items) ? (doc.items as Record<string, unknown>[]) : [];
+          plantLineCache.set(keyOf(r), items.map(toOrderLine).map(toPlantLine));
+        } catch {
+          // Left out of the cache: the order shows "items not read" and is tried again next minute.
+        }
+      }),
+    );
+  }
+
+  return rows.map((r) => {
+    const customer = str(r[SALES_ORDER_FIELD.customer]) ?? '';
+    const route = routeOf.get(customer);
+    return {
+      id: String(r.name),
+      rep: str(r[SALES_ORDER_FIELD.rep]) ?? '',
+      route: isLinkSet(route) ? (route as string) : 'No route set',
+      unit: str(r[SALES_ORDER_FIELD.unit]),
+      placedOn: (str(r[SALES_ORDER_FIELD.placedOn]) ?? '').slice(0, 10),
+      deliveryDate: (str(r[SALES_ORDER_FIELD.deliveryDate]) ?? '').slice(0, 10) || undefined,
+      poStatus: str(r[SALES_ORDER_FIELD.poStatus]) ?? '',
+      mtSalesOrder: notNull(str(r[SALES_ORDER_FIELD.mtSalesOrder])),
+      sapSalesOrder: notNull(str(r[SALES_ORDER_FIELD.sapSalesOrder])),
+      sapSalesOrderStatus: notNull(str(r[SALES_ORDER_FIELD.sapSalesOrderStatus])),
+      sapOrderStatus: notNull(str(r[SALES_ORDER_FIELD.sapOrderStatus])),
+      sapInvoice: notNull(str(r[SALES_ORDER_FIELD.sapInvoice])),
+      mtInvoice: notNull(str(r[SALES_ORDER_FIELD.mtInvoice])),
+      sapSyncError: notNull(str(r[SALES_ORDER_FIELD.sapSyncError])),
+      mtSyncError: notNull(str(r[SALES_ORDER_FIELD.mtSyncError])),
+      changedAfterApproval: Number(r[SALES_ORDER_FIELD.changedAfterApproval]) === 1,
+      lines: plantLineCache.get(keyOf(r)) ?? null,
+    };
+  });
+}
+
 /** One order for the floor: its lines, route and rep — the customer read for the route only, and dropped. */
 async function getOrderForProduction(
   id: string,
@@ -6362,6 +6450,7 @@ export const Api = {
 
   production: {
     listQueue: listProductionQueue,
+    listPlantBoard,
     getOrder: getOrderForProduction,
     moveDeliveryDate,
     acknowledgeChange: acknowledgeProductionChange,

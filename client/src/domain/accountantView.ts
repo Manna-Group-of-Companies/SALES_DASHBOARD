@@ -154,6 +154,16 @@ function packsOf(l: AcctLineInput, kind: Kind, kg: number): string {
   return rolls > 0 ? plural(rolls, 'roll', 'rolls') : '';
 }
 
+/**
+ * How one order line is packed, in words, by the same rule the accountant's
+ * screen uses: "4 rolls", "2 boxes + 1 roll", "6 cans", or '' when the line
+ * has no pack count (hot rubber sold by the kilo). `rolls` is `custom_rolls`,
+ * else ERPNext `qty`; `kg` is the line's weight. Used by the plant screen.
+ */
+export function packsText(l: { rolls: number; qty?: number; category?: string }, kg: number): string {
+  return packsOf(l as AcctLineInput, kindOf(l.category), kg);
+}
+
 function totals(shown: AcctLine[]) {
   const sum = (u: AcctLine['unit']) =>
     roundTo(shown.filter((l) => l.unit === u).reduce((s, l) => s + l.kg, 0), 3);
