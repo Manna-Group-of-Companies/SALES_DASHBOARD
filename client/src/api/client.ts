@@ -4180,7 +4180,8 @@ function toPlantLine(l: OrderLine): PlantLine {
  * The plant screen (3 Dec 2026): every APPROVED order, from the moment of
  * approval whether or not SAP has it yet, with its lines. Bounded to orders
  * raised in the last 120 days; ERPNext-cancelled documents are left out.
- * Like the queue, the customer is read only for the route and dropped.
+ * Unlike the queue, the customer's name is kept: the plant screen shows it
+ * (the user, 3 Dec 2026).
  */
 async function listPlantBoard(unit?: string): Promise<PlantOrder[]> {
   const since = isoDate(addDays(serverNow(), -120));
@@ -4223,6 +4224,7 @@ async function listPlantBoard(unit?: string): Promise<PlantOrder[]> {
     const route = routeOf.get(customer);
     return {
       id: String(r.name),
+      customerName: notNull(str(r[SALES_ORDER_FIELD.customerName])) ?? customer,
       rep: str(r[SALES_ORDER_FIELD.rep]) ?? '',
       route: isLinkSet(route) ? (route as string) : 'No route set',
       unit: str(r[SALES_ORDER_FIELD.unit]),

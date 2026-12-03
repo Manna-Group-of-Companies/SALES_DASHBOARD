@@ -16,6 +16,7 @@ import { packsText } from '../accountantView';
 
 const order = (over: Partial<PlantOrder> = {}): PlantOrder => ({
   id: 'SAL-ORD-1',
+  customerName: 'Drona Tyres',
   rep: 'Anil',
   route: 'Kottayam',
   placedOn: '2026-12-01',

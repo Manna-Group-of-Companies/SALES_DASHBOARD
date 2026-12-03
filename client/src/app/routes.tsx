@@ -230,8 +230,7 @@ export function AppRoutes() {
       {/*
         The plant screen (3 Dec 2026): a display left running on the factory
         floor, so it sits outside the shell — no sidebar, no header. Approved
-        orders by delivery date with their status; no customer names, as on
-        the queue.
+        orders by delivery date with their status, customer and sales rep.
       */}
       <Route
         path="plant"

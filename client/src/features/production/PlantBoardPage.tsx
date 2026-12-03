@@ -304,7 +304,7 @@ export function PlantBoardPage() {
                   title={fresh ? `New — first seen within the last ${NEW_FOR_MS / 3600_000} hours` : undefined}
                 >
                   <div className="plant__ctop">
-                    <span className="plant__cno">{sap || o.id}</span>
+                    <span className="plant__cust">{o.customerName || 'Customer not set'}</span>
                     {fresh && <span className="plant__tag is-new">NEW</span>}
                     {o.changedAfterApproval && !(tone === 'done' || tone === 'off') && (
                       <span className="plant__tag is-bad">CHANGED</span>
@@ -313,7 +313,7 @@ export function PlantBoardPage() {
                     <span className={`plant__status tone-${tone}`}>{PLANT_STATUS_LABEL[status]}</span>
                   </div>
                   <div className="plant__cmeta">
-                    <b>{o.rep || 'No rep'}</b> · {o.route}
+                    Rep <b>{o.rep || 'not set'}</b> · {o.route}
                     {g.kind === 'overdue' && o.deliveryDate && <> · due {dayLabel(o.deliveryDate)}</>}
                   </div>
                   {o.lines === null ? (
@@ -334,7 +334,8 @@ export function PlantBoardPage() {
                     </ul>
                   )}
                   <div className="plant__cfoot">
-                    <span className="mono">{sap ? o.id : ''}</span>
+                    {sap && <b className="plant__sapno">SAP {sap}</b>}
+                    <span className="mono">{o.id}</span>
                     <span className="grow" />
                     {kg > 0 && <span>{fmtWeight(kg)} kg total</span>}
                   </div>

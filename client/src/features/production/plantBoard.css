@@ -227,9 +227,6 @@
   border-left-color: var(--neutral);
   opacity: 0.5;
 }
-.plant__card.tone-off .plant__cno {
-  text-decoration: line-through;
-}
 
 .plant__card.is-new {
   box-shadow: 0 0 0 3px var(--info-border);
@@ -259,9 +256,18 @@
   flex-wrap: wrap;
 }
 
-.plant__cno {
+.plant__cust {
   font-size: 21px;
   font-weight: 700;
+  line-height: 1.2;
+}
+
+.plant__card.tone-off .plant__cust {
+  text-decoration: line-through;
+}
+
+.plant__sapno {
+  color: var(--text-2);
   font-variant-numeric: tabular-nums;
 }
 

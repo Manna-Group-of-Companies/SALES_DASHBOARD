@@ -23,8 +23,9 @@
  * that day is still ahead, greyed, so the floor sees it has gone; once its
  * day has passed it leaves the board.
  *
- * The customer is never on it — the floor sees the order, the rep and the
- * route, as on the production queue (26 Sep 2026).
+ * Each order shows the customer's name and the sales rep (the user,
+ * 3 Dec 2026). This differs from the production queue, which still hides the
+ * customer (26 Sep 2026) — the plant screen was asked for with names.
  */
 import { PO_STATUS } from './orderStatus';
 import { cancelledInSap } from './sapOrderState';
@@ -42,6 +43,8 @@ export interface PlantLine {
 
 export interface PlantOrder {
   id: string;
+  /** `customer_name`, else the customer's ID. */
+  customerName: string;
   rep: string;
   route: string;
   unit?: string;
