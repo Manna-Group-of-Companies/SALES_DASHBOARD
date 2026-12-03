@@ -145,19 +145,24 @@ void main() {
     });
 
     test('each missing detail is named so the manager can chase it', () {
-      expect(missingLeadDetails(lead(gstin: '')), ['GST number']);
       expect(missingLeadDetails(lead(address: '')), ['Address']);
       expect(missingLeadDetails(lead(route: '')), ['Sales route']);
     });
 
-    test('an empty lead lists all three', () {
-      expect(missingLeadDetails({}),
-          ['GST number', 'Address', 'Sales route']);
+    // An unregistered shop has no GSTIN and is invoiced B2C; the GM was
+    // being told "Cannot approve yet" over it (3 Dec 2026).
+    test('a lead with no GST number can still be approved', () {
+      expect(missingLeadDetails(lead(gstin: '')), isEmpty);
+      expect(missingLeadDetails(lead(gstin: 'null')), isEmpty);
+    });
+
+    test('an empty lead lists the address and the route', () {
+      expect(missingLeadDetails({}), ['Address', 'Sales route']);
     });
 
     test("Frappe's literal 'null' counts as missing, not as a value", () {
-      expect(missingLeadDetails(lead(gstin: 'null')), ['GST number']);
-      expect(missingLeadDetails({'custom_gstin': '   '}), contains('GST number'));
+      expect(missingLeadDetails(lead(address: 'null')), ['Address']);
+      expect(missingLeadDetails(lead(route: '   ')), ['Sales route']);
     });
   });
 

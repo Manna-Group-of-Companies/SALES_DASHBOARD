@@ -226,6 +226,8 @@ export function AppShell() {
     // week rollup is gone.
 
     { to: '/production', label: 'Production Queue', icon: 'factory', roles: ['production_manager'], group: 'Production' },
+    // The floor's display (3 Dec 2026): opens full page, outside this shell.
+    { to: '/plant', label: 'Plant Screen', icon: 'grid', roles: ['production_manager'], group: 'Production' },
     // Dispatch Planning was here. Parked on 24 September 2026 on instruction —
     // SAP's invoice is dispatch for now. The page is kept; see routes.tsx.
 

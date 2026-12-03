@@ -250,10 +250,13 @@ String approvalLabel(dynamic rawStatus) {
 
 /// What a lead is still missing before an order against it can be approved.
 ///
-/// A lead becomes a customer the moment it is first invoiced, and an invoice
-/// cannot be raised without a GSTIN and an address. The route is needed for a
-/// different reason: production is shown a route and nothing else, so an order
-/// against a routeless lead reaches the floor with nowhere to deliver.
+/// The address is needed for the invoice. The route is needed for a different
+/// reason: production is shown a route and nothing else, so an order against a
+/// routeless lead reaches the floor with nowhere to deliver.
+///
+/// The GST number is not asked for (the user, 3 Dec 2026). Plenty of the
+/// tyre shops are unregistered and an invoice to an unregistered party (B2C)
+/// needs no GSTIN, so demanding one stranded real orders at approval.
 ///
 /// Collected at approval rather than at lead creation on purpose. A rep meeting
 /// somebody for the first time should be able to record them in thirty seconds;
@@ -265,7 +268,6 @@ List<String> missingLeadDetails(Map<String, dynamic> lead) {
   }
 
   return [
-    if (blank('custom_gstin')) 'GST number',
     if (blank('custom_address')) 'Address',
     if (blank('custom_sales_route')) 'Sales route',
   ];

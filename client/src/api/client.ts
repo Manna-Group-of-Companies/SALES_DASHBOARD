@@ -97,7 +97,10 @@ import {
 } from '@/domain/trips';
 import { allItemsReady, firstStage, isTerminalStage } from '@/domain/processStages';
 import { round2 } from '@/domain/productRules';
-import { unitRateFor } from '@/domain/solutionLine';
+import { unitRateFor, weightUnit } from '@/domain/solutionLine';
+import { packsText } from '@/domain/accountantView';
+import type { PlantLine, PlantOrder } from '@/domain/plantBoard';
+import { addDays, isoDate } from '@/domain/weeks';
 
 import { frappeNow, noteServerDate, serverNow } from '@/domain/serverClock';
 import { getOrderRoute } from './paymentCommitments';
@@ -3911,15 +3914,20 @@ async function getLeadOrder(id: string): Promise<LeadOrder> {
   return toLeadOrder(doc, items);
 }
 
-/** The three fields a lead must have before it can become a customer. */
+/**
+ * The fields a lead must have before it can become a customer.
+ *
+ * No GST number (the user, 3 Dec 2026): unregistered shops are invoiced B2C
+ * and need none, and requiring one stranded their orders at approval. Same
+ * rule as the phone's `missingLeadDetails`.
+ */
 export interface LeadGaps {
-  gstin: boolean;
   address: boolean;
   route: boolean;
 }
 
 export function missingCount(g: LeadGaps): number {
-  return Number(g.gstin) + Number(g.address) + Number(g.route);
+  return Number(g.address) + Number(g.route);
 }
 
 /**
@@ -3932,7 +3940,6 @@ export function missingCount(g: LeadGaps): number {
 async function checkLeadGaps(leadId: string): Promise<LeadGaps> {
   const lead = await getDoc<Record<string, unknown>>(DOCTYPE.lead, leadId);
   return {
-    gstin: !isLinkSet(str(lead[LEAD_FIELD.gstin])),
     address: !isLinkSet(str(lead[LEAD_FIELD.address])),
     route: !isLinkSet(str(lead[LEAD_FIELD.route])),
   };
@@ -3963,9 +3970,8 @@ async function approveLeadOrder(input: {
   const lo = await getLeadOrder(input.leadOrderId);
 
   const gaps = await checkLeadGaps(lo.lead);
-  if (gaps.gstin || gaps.address || gaps.route) {
+  if (gaps.address || gaps.route) {
     const missing = [
-      gaps.gstin ? 'GST number' : null,
       gaps.address ? 'address' : null,
       gaps.route ? 'sales route' : null,
     ].filter(Boolean);
@@ -4148,6 +4154,93 @@ async function listProductionQueue(
       editCount: Number(r[SALES_ORDER_FIELD.editCount]) || 0,
       combinedOrder: str(r[SALES_ORDER_FIELD.combinedOrder]),
       sap: sapOf(r),
+    };
+  });
+}
+
+/**
+ * Lines already read for the plant screen, by `order|modified`. The screen
+ * re-reads every minute; an order's lines are fetched again only when the
+ * order itself has changed, so a quiet minute costs one list request.
+ */
+const plantLineCache = new Map<string, PlantLine[]>();
+
+function toPlantLine(l: OrderLine): PlantLine {
+  const unit = weightUnit(l.category);
+  return {
+    itemName: l.itemName,
+    packs: packsText({ rolls: l.rolls || l.qty, qty: l.qty, category: l.category }, l.totalWeight),
+    weight: l.totalWeight,
+    unit,
+    packingNote: l.packingNote,
+  };
+}
+
+/**
+ * The plant screen (3 Dec 2026): every APPROVED order, from the moment of
+ * approval whether or not SAP has it yet, with its lines. Bounded to orders
+ * raised in the last 120 days; ERPNext-cancelled documents are left out.
+ * Unlike the queue, the customer's name is kept: the plant screen shows it
+ * (the user, 3 Dec 2026).
+ */
+async function listPlantBoard(unit?: string): Promise<PlantOrder[]> {
+  const since = isoDate(addDays(serverNow(), -120));
+  const filters: Filter[] = [
+    [SALES_ORDER_FIELD.poStatus, '=', PO_STATUS.approved],
+    ['docstatus', '!=', 2],
+    [SALES_ORDER_FIELD.placedOn, '>=', since],
+  ];
+  if (unit) filters.push([SALES_ORDER_FIELD.unit, '=', unit]);
+
+  const rows = await listDocs<Record<string, unknown>>(DOCTYPE.salesOrder, {
+    fields: ['name', 'modified', ...Object.values(SALES_ORDER_FIELD)],
+    filters,
+    orderBy: `${SALES_ORDER_FIELD.deliveryDate} asc`,
+    limit: 0,
+  });
+
+  const parties = await listSalesCustomers().catch(() => []);
+  const routeOf = new Map(parties.map((c) => [c.id, c.route]));
+
+  // Lines for orders not read before, or changed since; six at a time.
+  const keyOf = (r: Record<string, unknown>) => `${String(r.name)}|${String(r.modified ?? '')}`;
+  const missing = rows.filter((r) => !plantLineCache.has(keyOf(r)));
+  for (let i = 0; i < missing.length; i += 6) {
+    await Promise.all(
+      missing.slice(i, i + 6).map(async (r) => {
+        try {
+          const doc = await getDoc<Record<string, unknown>>(DOCTYPE.salesOrder, String(r.name));
+          const items = Array.isArray(doc.items) ? (doc.items as Record<string, unknown>[]) : [];
+          plantLineCache.set(keyOf(r), items.map(toOrderLine).map(toPlantLine));
+        } catch {
+          // Left out of the cache: the order shows "items not read" and is tried again next minute.
+        }
+      }),
+    );
+  }
+
+  return rows.map((r) => {
+    const customer = str(r[SALES_ORDER_FIELD.customer]) ?? '';
+    const route = routeOf.get(customer);
+    return {
+      id: String(r.name),
+      customerName: notNull(str(r[SALES_ORDER_FIELD.customerName])) ?? customer,
+      rep: str(r[SALES_ORDER_FIELD.rep]) ?? '',
+      route: isLinkSet(route) ? (route as string) : 'No route set',
+      unit: str(r[SALES_ORDER_FIELD.unit]),
+      placedOn: (str(r[SALES_ORDER_FIELD.placedOn]) ?? '').slice(0, 10),
+      deliveryDate: (str(r[SALES_ORDER_FIELD.deliveryDate]) ?? '').slice(0, 10) || undefined,
+      poStatus: str(r[SALES_ORDER_FIELD.poStatus]) ?? '',
+      mtSalesOrder: notNull(str(r[SALES_ORDER_FIELD.mtSalesOrder])),
+      sapSalesOrder: notNull(str(r[SALES_ORDER_FIELD.sapSalesOrder])),
+      sapSalesOrderStatus: notNull(str(r[SALES_ORDER_FIELD.sapSalesOrderStatus])),
+      sapOrderStatus: notNull(str(r[SALES_ORDER_FIELD.sapOrderStatus])),
+      sapInvoice: notNull(str(r[SALES_ORDER_FIELD.sapInvoice])),
+      mtInvoice: notNull(str(r[SALES_ORDER_FIELD.mtInvoice])),
+      sapSyncError: notNull(str(r[SALES_ORDER_FIELD.sapSyncError])),
+      mtSyncError: notNull(str(r[SALES_ORDER_FIELD.mtSyncError])),
+      changedAfterApproval: Number(r[SALES_ORDER_FIELD.changedAfterApproval]) === 1,
+      lines: plantLineCache.get(keyOf(r)) ?? null,
     };
   });
 }
@@ -6359,6 +6452,7 @@ export const Api = {
 
   production: {
     listQueue: listProductionQueue,
+    listPlantBoard,
     getOrder: getOrderForProduction,
     moveDeliveryDate,
     acknowledgeChange: acknowledgeProductionChange,

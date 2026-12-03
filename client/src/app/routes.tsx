@@ -37,6 +37,7 @@ import { LocationVerificationPage } from '@/features/approvals/LocationVerificat
 import { TeamRegularizationsPage } from '@/features/approvals/TeamRegularizationsPage';
 import { ProductionQueuePage } from '@/features/production/ProductionQueuePage';
 import { ProductionOrderPage } from '@/features/production/ProductionOrderPage';
+import { PlantBoardPage } from '@/features/production/PlantBoardPage';
 import { SalesStockPage } from '@/features/stock/SalesStockPage';
 import { TargetsPage } from '@/features/targets/TargetsPage';
 import { ProductSalesPage } from '@/features/products/ProductSalesPage';
@@ -225,6 +226,20 @@ export function AppRoutes() {
   return (
     <Routes>
       <Route path="/login" element={<Navigate to="/" replace />} />
+
+      {/*
+        The plant screen (3 Dec 2026): a display left running on the factory
+        floor, so it sits outside the shell — no sidebar, no header. Approved
+        orders by delivery date with their status, customer and sales rep.
+      */}
+      <Route
+        path="plant"
+        element={
+          <RoleRoute allow={['production_manager']}>
+            <PlantBoardPage />
+          </RoleRoute>
+        }
+      />
 
       <Route element={<AppShell />}>
         <Route index element={<RoleHome />} />
