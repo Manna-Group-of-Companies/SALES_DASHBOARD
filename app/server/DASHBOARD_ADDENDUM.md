@@ -512,8 +512,13 @@ Three steps, all required:
    their own queue asks them to approve it twice.
 3. Write back: `{ "status": "Approved", "sales_order": "…", "approval_remarks": "…" }`
 
-Blocked until the lead has `custom_gstin`, `custom_address` **and**
-`custom_sales_route`. Re-check live at the moment of approval.
+Blocked until the lead has `custom_address` **and** `custom_sales_route`.
+Re-check live at the moment of approval.
+
+**The GST number is optional since 3 Dec 2026** (the user). Unregistered
+shops have none and are invoiced B2C; requiring one stranded their orders.
+When a lead has no GSTIN, do not look for an existing customer by GSTIN — a
+blank filter matches every unregistered customer.
 
 Never show a credit verdict for a lead — order total only.
 

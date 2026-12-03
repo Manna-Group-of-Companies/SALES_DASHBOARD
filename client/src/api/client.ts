@@ -3911,15 +3911,20 @@ async function getLeadOrder(id: string): Promise<LeadOrder> {
   return toLeadOrder(doc, items);
 }
 
-/** The three fields a lead must have before it can become a customer. */
+/**
+ * The fields a lead must have before it can become a customer.
+ *
+ * No GST number (the user, 3 Dec 2026): unregistered shops are invoiced B2C
+ * and need none, and requiring one stranded their orders at approval. Same
+ * rule as the phone's `missingLeadDetails`.
+ */
 export interface LeadGaps {
-  gstin: boolean;
   address: boolean;
   route: boolean;
 }
 
 export function missingCount(g: LeadGaps): number {
-  return Number(g.gstin) + Number(g.address) + Number(g.route);
+  return Number(g.address) + Number(g.route);
 }
 
 /**
@@ -3932,7 +3937,6 @@ export function missingCount(g: LeadGaps): number {
 async function checkLeadGaps(leadId: string): Promise<LeadGaps> {
   const lead = await getDoc<Record<string, unknown>>(DOCTYPE.lead, leadId);
   return {
-    gstin: !isLinkSet(str(lead[LEAD_FIELD.gstin])),
     address: !isLinkSet(str(lead[LEAD_FIELD.address])),
     route: !isLinkSet(str(lead[LEAD_FIELD.route])),
   };
@@ -3963,9 +3967,8 @@ async function approveLeadOrder(input: {
   const lo = await getLeadOrder(input.leadOrderId);
 
   const gaps = await checkLeadGaps(lo.lead);
-  if (gaps.gstin || gaps.address || gaps.route) {
+  if (gaps.address || gaps.route) {
     const missing = [
-      gaps.gstin ? 'GST number' : null,
       gaps.address ? 'address' : null,
       gaps.route ? 'sales route' : null,
     ].filter(Boolean);
