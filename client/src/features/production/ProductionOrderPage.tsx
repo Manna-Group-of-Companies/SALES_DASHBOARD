@@ -33,6 +33,8 @@ import { modeLabel, modeTone, servedFrom } from '@/domain/minimumStock';
 import { lineStatusFromSap } from '@/domain/sapOrderState';
 import { queueState, QUEUE_STATE_LABEL, type QueueState } from '@/domain/productionQueue';
 import { formatDate } from '@/domain/orderRules';
+import { statusPill } from '@/domain/orderStatus';
+import { OrderTrackPanel, useOrderPickLists } from '@/features/orders/OrderTrack';
 import { weightUnit } from '@/domain/solutionLine';
 import { Api } from '@/api/client';
 import { Alert, Badge, Button, Card, Empty, Input, type BadgeTone } from '@/components/ui';
@@ -46,14 +48,17 @@ import './production.css';
 type Order = ProductionOrderRow & { lines: OrderLine[] };
 
 const STATE_TONE: Record<QueueState, BadgeTone> = {
+  to_approve: 'warn',
+  approved: 'neutral',
   in_sap: 'info',
   dispatched: 'ok',
   cancelled: 'danger',
+  rejected: 'danger',
 };
 
 /** One line's reading. A cancelled order's lines are cancelled with it. */
 function lineReading(line: OrderLine, order: Order): { text: string; tone: BadgeTone } {
-  if (queueState(order.sap) === 'cancelled') return { text: 'Cancelled in SAP', tone: 'danger' };
+  if (queueState(order) === 'cancelled') return { text: 'Cancelled in SAP', tone: 'danger' };
   const s = lineStatusFromSap({ invoice: line.sapInvoice }, order.sap);
   if (s === 'Dispatched') return { text: 'Dispatched', tone: 'ok' };
   if (s === 'Pushed to SAP') return { text: 'Pushed to SAP', tone: 'info' };
@@ -73,6 +78,7 @@ export function ProductionOrderPage() {
   const [done, setDone] = useState<string | null>(null);
 
   const reload = useCallback(() => setTick((t) => t + 1), []);
+  const pickLists = useOrderPickLists(orderId || undefined, tick);
 
   useEffect(() => {
     let live = true;
@@ -219,13 +225,12 @@ export function ProductionOrderPage() {
                 <tr>
                   <td className="dim">Status</td>
                   <td>
-                    {order.sap.salesOrder ? (
-                      <Badge tone={STATE_TONE[queueState(order.sap)]}>
-                        {QUEUE_STATE_LABEL[queueState(order.sap)].toUpperCase()}
-                      </Badge>
-                    ) : (
-                      <Badge tone="neutral">NOT IN SAP YET</Badge>
-                    )}
+                    <Badge tone={STATE_TONE[queueState(order)]}>
+                      {(queueState(order) === 'to_approve'
+                        ? statusPill(order.poStatus).text
+                        : QUEUE_STATE_LABEL[queueState(order)]
+                      ).toUpperCase()}
+                    </Badge>
                     {order.sap.invoice && (
                       <span className="small" style={{ marginLeft: 8 }}>
                         Invoice <b className="mono">{order.sap.invoice}</b>
@@ -281,6 +286,9 @@ export function ProductionOrderPage() {
               </div>
             )}
           </Card>
+
+          {/* Where the order stands: manager, GM, SAP, pick list, invoice — and who it waits on (7 Dec 2026). */}
+          <OrderTrackPanel order={order.track} lists={pickLists} />
 
           <div className="prod__lines">
             {order.lines.map((l) => {

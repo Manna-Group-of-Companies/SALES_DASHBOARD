@@ -537,6 +537,25 @@ export interface LeadOrderLine {
  * it in CSS, and not to leave it on the object where a search box could match
  * it. The customer is resolved to a `route` at the API boundary and dropped.
  */
+/** What an order's stage track reads: approval, both SAP companies, the dates. */
+export type TrackOrder = Pick<
+  TeamOrder,
+  | 'rep'
+  | 'placedOn'
+  | 'deliveryDate'
+  | 'poStatus'
+  | 'gmApprovedBy'
+  | 'gmApprovedOn'
+  | 'mtSalesOrder'
+  | 'mtSyncError'
+  | 'mtInvoice'
+  | 'sapSalesOrder'
+  | 'sapSalesOrderStatus'
+  | 'sapOrderStatus'
+  | 'sapInvoice'
+  | 'sapSyncError'
+>;
+
 /**
  * One order as production sees it: the order, the rep who sold it, the route
  * — and NOT the customer (26 Sep 2026, the user: "only orders and the sales
@@ -549,11 +568,15 @@ export interface LeadOrderLine {
  */
 export interface ProductionOrderRow {
   id: string;
+  /** The fields the stage track reads (`orderTrack.ts`) — no customer among them. */
+  track: TrackOrder;
   /** The destination route, or the literal "No route set". Never a territory. */
   route: string;
   /** The Sales Person who sold it — who the floor rings about the order. */
   rep: string;
   unit?: string;
+  /** `custom_po_status` — the queue lists unapproved orders too (7 Dec 2026). */
+  poStatus: string;
   placedOn: string;
   deliveryDate?: string;
   /** What the customer originally asked for, if production has moved the date. */
@@ -566,9 +589,10 @@ export interface ProductionOrderRow {
   editCount: number;
   combinedOrder?: string;
   /**
-   * What SAP has said about the order, as the sync wrote it back. The queue
-   * lists an order only once `salesOrder` is set — see `productionQueue.ts`.
-   * The shape is `SapOrderState`'s, so its rules read it directly.
+   * What SAP has said about the order, as the sync and B1iF wrote it back.
+   * `salesOrder` and `invoice` are Hi-Tech's; the shape starts as
+   * `SapOrderState`'s, so its rules read it directly. `productionQueue.ts`
+   * reads the rest.
    */
   sap: {
     salesOrder?: string;
@@ -576,6 +600,11 @@ export interface ProductionOrderRow {
     invoice?: string;
     invoiceDate?: string;
     syncedAt?: string;
+    /** Manna Treads SAP's DocNum and invoice. */
+    mtSalesOrder?: string;
+    mtInvoice?: string;
+    /** B1iF's `custom_sap_order_status`. */
+    orderStatus?: string;
   };
 }
 

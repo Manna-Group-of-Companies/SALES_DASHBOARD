@@ -1,42 +1,49 @@
 /**
  * B1 — Production dashboard, the queue.
  *
- * WHAT IS ON IT (24 September 2026)
+ * WHAT IS ON IT (7 December 2026)
  *
- * Every order SAP has, and nothing SAP does not. An order arrives here the
- * moment the sync writes its SAP sales-order number back, and an order SAP
- * cancels stays on the list marked Cancelled in SAP rather than vanishing —
- * see `domain/productionQueue.ts`. Until that day the queue listed every order
- * approved in ERPNext whether or not SAP had it, and the floor's screen was
- * mostly sync-test orders.
+ * Every approved order, whether or not SAP has it yet, with the order that
+ * has to be delivered soonest at the top — see `domain/productionQueue.ts`.
+ * From 24 September 2026 until that day it listed only orders SAP had, a week
+ * (by the day raised) at a time.
  *
- * The week is chosen, as on the sales manager's Team Orders, and means the
- * same thing there and here: the Monday-to-Sunday week the order was RAISED
- * in, on the server's clock. Two managers saying "this week's orders" should
- * be looking at the same orders.
+ * Each row carries the order's stage track, the same one the managers see
+ * (`orderTrack.ts`): manager approval, GM approval, SAP, pick list, invoice,
+ * and who the next step waits on.
+ *
+ * The read is bounded to orders raised in the last 13 weeks.
  *
  * Dispatch planning is parked, on instruction, so this screen no longer links
  * to it.
  *
- * The SAP order leads each row, with the rep who sold it and the route
- * beneath — never the customer (26 Sep 2026, the user: production sees "only
- * the orders and the sales user who put the orders, just like in SAP"). It
- * was shown from 19 Aug 2026 for dispatch planning, which is parked.
+ * The order leads each row — its SAP numbers once SAP has it — with the rep
+ * who sold it and the route beneath — never the customer (26 Sep 2026, the
+ * user: production sees "only the orders and the sales user who put the
+ * orders, just like in SAP").
  */
 
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import type { ProductionOrderRow } from '@/domain/types';
 import { formatDate } from '@/domain/orderRules';
+import { statusPill } from '@/domain/orderStatus';
+import { sapNumbers } from '@/domain/plantBoard';
 import {
   inProductionQueue,
+  inQueueView,
+  queueOverdue,
   queueState,
-  QUEUE_STATES,
+  sortQueue,
   QUEUE_STATE_LABEL,
+  QUEUE_VIEWS,
+  QUEUE_VIEW_LABEL,
   type QueueState,
+  type QueueView,
 } from '@/domain/productionQueue';
-import { addDays, isoDate, recentWeeks, type Week } from '@/domain/weeks';
-import { serverNow } from '@/domain/serverClock';
+import { addDays, isoDate } from '@/domain/weeks';
+import { frappeToday } from '@/domain/serverClock';
+import { OrderTrackLine, usePickListsByOrder } from '@/features/orders/OrderTrack';
 import { Api } from '@/api/client';
 import { UNITS } from '@/api/endpoints';
 import { useAppSelector } from '@/store/hooks';
@@ -49,16 +56,22 @@ import '@/features/hr/attendance.css';
 import '@/components/common/status.css';
 import '@/features/orders/orders.css';
 
-/** Weeks offered, newest first — the same span as Team Orders. */
+/** How far back the read goes, by the day the order was raised. */
 const WEEKS = 13;
 
 const STATE_TONE: Record<QueueState, BadgeTone> = {
+  to_approve: 'warn',
+  approved: 'neutral',
   in_sap: 'info',
   dispatched: 'ok',
   cancelled: 'danger',
+  rejected: 'danger',
 };
 
 interface Row {
+  id: string;
+  placedOn: string;
+  deliveryDate?: string;
   r: ProductionOrderRow;
   state: QueueState;
 }
@@ -75,9 +88,9 @@ export function ProductionQueuePage() {
    * would put three factories' work on one floor's screen.
    */
   const [unit, setUnit] = useState<string>(user?.productionUnit ?? '');
-  const [weeks, setWeeks] = useState<Week[]>([]);
-  const [weekStart, setWeekStart] = useState('');
-  const [state, setState] = useState<'' | QueueState>('');
+  const [view, setView] = useState<QueueView>('open');
+  /** Today on the server's clock, known once a response has set it. */
+  const [today, setToday] = useState('');
   const [query, setQuery] = useState('');
   const [tick, setTick] = useState(0);
   const [loading, setLoading] = useState(true);
@@ -87,18 +100,15 @@ export function ProductionQueuePage() {
     let live = true;
     setLoading(true);
     setError(null);
-    // A coarse bound on the read, from the browser's clock: the week offered
-    // for choosing is built on the server's clock below, once a response has
-    // set it, so a browser a day out cannot put a manager in the wrong week.
-    const since = isoDate(addDays(new Date(), -7 * (WEEKS + 1)));
+    // A coarse bound on the read, from the browser's clock; a day either way
+    // does not matter. "Overdue" is judged on the server's clock, below.
+    const since = isoDate(addDays(new Date(), -7 * WEEKS));
     Api.production
       .listQueue(unit || undefined, since)
       .then((r) => {
         if (!live) return;
         setRows(r);
-        const list = recentWeeks(serverNow(), WEEKS);
-        setWeeks(list);
-        setWeekStart((current) => (list.some((w) => w.start === current) ? current : list[0].start));
+        setToday(frappeToday());
       })
       .catch((e: unknown) => {
         if (live) setError(e instanceof Error ? e.message : 'Could not read the queue.');
@@ -111,35 +121,36 @@ export function ProductionQueuePage() {
     };
   }, [tick, unit]);
 
-  const week = useMemo(
-    () => weeks.find((w) => w.start === weekStart) ?? weeks[0],
-    [weeks, weekStart],
+  /** Every order read, earliest delivery first. Every count and filter works from this. */
+  const all = useMemo<Row[]>(
+    () =>
+      sortQueue(
+        rows
+          .filter(inProductionQueue)
+          .map((r) => ({ id: r.id, placedOn: r.placedOn, deliveryDate: r.deliveryDate, r, state: queueState(r) })),
+      ),
+    [rows],
   );
 
-  /** The week's orders SAP has. Every count and filter works from this. */
-  const inWeek = useMemo<Row[]>(() => {
-    if (!week) return [];
-    return rows
-      .filter((r) => inProductionQueue(r.sap))
-      .filter((r) => r.placedOn >= week.start && r.placedOn <= week.end)
-      .map((r) => ({ r, state: queueState(r.sap) }));
-  }, [rows, week]);
-
   const counts = useMemo(() => {
-    const c: Record<QueueState, number> = { in_sap: 0, dispatched: 0, cancelled: 0 };
-    for (const x of inWeek) c[x.state] += 1;
+    const c: Record<QueueView, number> = { open: 0, dispatched: 0, closed: 0, all: all.length };
+    for (const x of all) for (const v of QUEUE_VIEWS) if (v !== 'all' && inQueueView(x.state, v)) c[v] += 1;
     return c;
-  }, [inWeek]);
+  }, [all]);
 
-  // A cancelled order is not work, so a change to one is not worth a warning.
+  // A change after approval matters only while the order is still to be made.
   const changed = useMemo(
-    () => inWeek.filter((x) => x.state !== 'cancelled' && x.r.changedAfterApproval).length,
-    [inWeek],
+    () => all.filter((x) => (x.state === 'in_sap' || x.state === 'approved') && x.r.changedAfterApproval).length,
+    [all],
+  );
+
+  const overdue = useMemo(
+    () => all.filter((x) => queueOverdue(x.state, x.deliveryDate, today)).length,
+    [all, today],
   );
 
   const shown = useMemo(() => {
-    let list = inWeek;
-    if (state) list = list.filter((x) => x.state === state);
+    let list = all.filter((x) => inQueueView(x.state, view));
     const q = query.trim().toLowerCase();
     if (q) {
       list = list.filter(
@@ -147,11 +158,17 @@ export function ProductionQueuePage() {
           x.r.id.toLowerCase().includes(q) ||
           x.r.route.toLowerCase().includes(q) ||
           x.r.rep.toLowerCase().includes(q) ||
-          (x.r.sap.salesOrder ?? '').toLowerCase().includes(q),
+          (x.r.sap.salesOrder ?? '').toLowerCase().includes(q) ||
+          (x.r.sap.mtSalesOrder ?? '').toLowerCase().includes(q),
       );
     }
     return list;
-  }, [inWeek, state, query]);
+  }, [all, view, query]);
+
+  const pickLists = usePickListsByOrder(
+    useMemo(() => all.map((x) => x.id), [all]),
+    tick,
+  );
 
   if (!user) return null;
 
@@ -171,6 +188,14 @@ export function ProductionQueuePage() {
       )}
 
       {/* State counts are on the filter below; only a change needs a banner. */}
+      {overdue > 0 && (
+        <div style={{ marginBottom: 14 }}>
+          <Alert
+            tone="danger"
+            title={`${overdue} ${overdue === 1 ? 'order is' : 'orders are'} past the delivery date`}
+          />
+        </div>
+      )}
       {changed > 0 && (
         <div style={{ marginBottom: 14 }}>
           <Alert
@@ -181,29 +206,11 @@ export function ProductionQueuePage() {
       )}
 
       <div className="cal__toolbar">
-        <Select
-          value={weekStart}
-          onChange={(e) => setWeekStart(e.target.value)}
-          aria-label="Week"
-          disabled={!weeks.length}
-        >
-          {weeks.map((w, i) => (
-            <option key={w.start} value={w.start}>
-              {i === 0 ? `This week · ${w.label}` : w.label}
-            </option>
-          ))}
-        </Select>
         <Segmented
-          ariaLabel="State"
-          value={state}
-          onChange={setState}
-          options={[
-            { value: '' as const, label: `All (${inWeek.length})` },
-            ...QUEUE_STATES.map((s) => ({
-              value: s,
-              label: `${QUEUE_STATE_LABEL[s]} (${counts[s]})`,
-            })),
-          ]}
+          ariaLabel="Orders shown"
+          value={view}
+          onChange={setView}
+          options={QUEUE_VIEWS.map((v) => ({ value: v, label: `${QUEUE_VIEW_LABEL[v]} (${counts[v]})` }))}
         />
         <Select value={unit} onChange={(e) => setUnit(e.target.value)} aria-label="Unit">
           <option value="">All units</option>
@@ -224,12 +231,17 @@ export function ProductionQueuePage() {
       {loading && <Empty icon="◔" title="Loading…" />}
 
       {!loading && !error && shown.length === 0 && (
-        <Empty icon="—" title={inWeek.length ? 'No matching orders' : 'No orders this week'} />
+        <Empty icon="—" title={all.length ? 'No matching orders' : 'No orders'} />
       )}
 
       {!loading && shown.length > 0 && (
         <div className="orders__list">
-          {shown.map(({ r, state: s }) => (
+          {shown.map(({ r, state: s }) => {
+            const sap = sapNumbers({ mtSalesOrder: r.sap.mtSalesOrder, sapSalesOrder: r.sap.salesOrder });
+            const late = queueOverdue(s, r.deliveryDate, today);
+            // Before SAP, say exactly whose approval it waits on.
+            const label = s === 'to_approve' ? statusPill(r.poStatus).text : QUEUE_STATE_LABEL[s].toUpperCase();
+            return (
             <div
               key={r.id}
               className="ordrow"
@@ -237,7 +249,7 @@ export function ProductionQueuePage() {
               tabIndex={0}
               // A cancelled order stays readable but steps back, so the live
               // work is what the eye lands on.
-              style={s === 'cancelled' ? { opacity: 0.72 } : undefined}
+              style={s === 'cancelled' || s === 'rejected' ? { opacity: 0.72 } : undefined}
               onClick={() => navigate(`/production/${r.id}`)}
               onKeyDown={(e) => {
                 if (e.key === 'Enter' || e.key === ' ') {
@@ -249,9 +261,15 @@ export function ProductionQueuePage() {
               <div className="ordrow__top">
                 <span className="ordrow__party">
                   <span style={s === 'cancelled' ? { textDecoration: 'line-through' } : undefined}>
-                    SAP order <span className="mono">{r.sap.salesOrder}</span>
+                    {sap ? (
+                      <>
+                        SAP order <span className="mono">{sap}</span>
+                      </>
+                    ) : (
+                      <span className="mono">{r.id}</span>
+                    )}
                   </span>
-                  {s !== 'cancelled' && r.changedAfterApproval && (
+                  {(s === 'in_sap' || s === 'approved') && r.changedAfterApproval && (
                     <Badge tone="danger">CHANGED</Badge>
                   )}
                 </span>
@@ -270,7 +288,13 @@ export function ProductionQueuePage() {
                 <span className="mono">{r.id}</span> · Raised {formatDate(r.placedOn)}
               </div>
               <div className="ordrow__meta">
-                Deliver by {r.deliveryDate ? formatDate(r.deliveryDate) : 'not set'}
+                <b>Deliver by {r.deliveryDate ? formatDate(r.deliveryDate) : 'not set'}</b>
+                {late && (
+                  <>
+                    {' '}
+                    <Badge tone="danger">OVERDUE</Badge>
+                  </>
+                )}
                 {r.productionFinishDate ? ` · est. finish ${formatDate(r.productionFinishDate)}` : ''}
                 {/*
                   How often the rep has changed this order. The floor is
@@ -283,7 +307,7 @@ export function ProductionQueuePage() {
               </div>
 
               <div className="ordrow__status">
-                <Badge tone={STATE_TONE[s]}>{QUEUE_STATE_LABEL[s].toUpperCase()}</Badge>
+                <Badge tone={STATE_TONE[s]}>{label}</Badge>
                 {s === 'dispatched' && r.sap.invoice && (
                   <span className="small">
                     Invoice <b className="mono">{r.sap.invoice}</b>
@@ -291,8 +315,12 @@ export function ProductionQueuePage() {
                   </span>
                 )}
               </div>
+
+              {/* Manager, GM, SAP, pick list, invoice — and who the next step waits on. */}
+              <OrderTrackLine order={r.track} lists={pickLists[r.id] ?? null} />
             </div>
-          ))}
+            );
+          })}
         </div>
       )}
     </div>

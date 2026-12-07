@@ -917,13 +917,17 @@ re-enabled.
 
 ### The production queue differs between the apps — a scope difference, not a rule
 
-- **Dashboard** (24 Sep): lists orders **SAP has** (a SAP sales-order number),
-  cancelled ones kept and marked; weekly filter by the week raised.
-- **Phone**: still lists orders at `PO Approved - Ready for SAP`, as before,
-  now with SAP's status on each row and cancelled ones marked.
+- **Dashboard** (7 Dec 2026, the user): lists **every approved order**
+  (`PO Approved - Ready for SAP`), whether or not SAP has it yet, the order to
+  be delivered soonest at the top; each row shows the managers' stage track
+  (manager, GM, SAP, pick list, invoice). Cancelled ones kept and marked. From
+  24 Sep until then it listed only orders SAP had, a week raised at a time.
+- **Phone**: lists orders at `PO Approved - Ready for SAP` too, with SAP's
+  status on each row and cancelled ones marked — the same orders now; only
+  the ordering and the stage track are the dashboard's alone.
 
 Nothing is promised or priced off either list. Bring the phone into line if
-asked — use `inProductionQueue` / `queueState`'s rule (`reachedSap`), not a
+asked — use `inProductionQueue` / `queueState` / `sortQueue`'s rule (`productionQueue.ts`), not a
 new one.
 
 ## Manna Treads' SAP rates at order entry: phone only, **25 September 2026**

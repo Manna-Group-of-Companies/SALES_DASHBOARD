@@ -4079,6 +4079,27 @@ async function listCombinedOrders(input: { from?: string; to?: string } = {}): P
 
 // -------------------------------------------------------------- production ---
 
+/** The stage track's fields for a production row. Picked one by one: no customer. */
+function trackFieldsOf(r: Record<string, unknown>): ProductionOrderRow['track'] {
+  const t = toTeamOrder(r);
+  return {
+    rep: t.rep,
+    placedOn: t.placedOn,
+    deliveryDate: t.deliveryDate,
+    poStatus: t.poStatus,
+    gmApprovedBy: t.gmApprovedBy,
+    gmApprovedOn: t.gmApprovedOn,
+    mtSalesOrder: t.mtSalesOrder,
+    mtSyncError: t.mtSyncError,
+    mtInvoice: t.mtInvoice,
+    sapSalesOrder: t.sapSalesOrder,
+    sapSalesOrderStatus: t.sapSalesOrderStatus,
+    sapOrderStatus: t.sapOrderStatus,
+    sapInvoice: t.sapInvoice,
+    sapSyncError: t.sapSyncError,
+  };
+}
+
 /** What the sync wrote back about the order, in `SapOrderState`'s shape. */
 function sapOf(r: Record<string, unknown>): ProductionOrderRow['sap'] {
   return {
@@ -4087,22 +4108,23 @@ function sapOf(r: Record<string, unknown>): ProductionOrderRow['sap'] {
     invoice: str(r[SALES_ORDER_FIELD.sapInvoice]),
     invoiceDate: (str(r[SALES_ORDER_FIELD.sapInvoiceDate]) ?? '').slice(0, 10) || undefined,
     syncedAt: str(r[SALES_ORDER_FIELD.sapSyncedAt]),
+    mtSalesOrder: notNull(str(r[SALES_ORDER_FIELD.mtSalesOrder])),
+    mtInvoice: notNull(str(r[SALES_ORDER_FIELD.mtInvoice])),
+    orderStatus: notNull(str(r[SALES_ORDER_FIELD.sapOrderStatus])),
   };
 }
 
 /**
- * The production queue: every order SAP has, cancelled ones included.
+ * The production queue: every APPROVED order, from the moment of approval
+ * whether or not SAP has it yet (7 December 2026 — the user, earliest
+ * delivery first; see `domain/productionQueue.ts`). ERPNext-cancelled
+ * documents are left out. From 24 September 2026 until then it listed only
+ * orders SAP had.
  *
- * Until 24 September 2026 this listed every order at `PO Approved - Ready for
- * SAP`, whether or not SAP had ever received it, and six of the seven rows on
- * the floor's screen that day were sync-test orders. It lists what SAP holds
- * now — the sales-order number the sync writes back — so an order appears the
- * moment it reaches SAP and not before. An order SAP cancels stays, and the
- * screen marks it; see `domain/productionQueue.ts`.
- *
- * `since` bounds the read to recent orders (the screen offers 13 weeks) so the
- * queue does not grow for ever. It is a coarse bound, a day either way does
- * not matter; the week itself is picked on the server's clock by the screen.
+ * `since` bounds the read to recently raised orders (13 weeks) so the queue
+ * does not grow for ever. It is a coarse bound, a day either way does not
+ * matter. The screen does the ordering; the read asks for delivery date
+ * ascending only so a partial page is still the urgent end.
  *
  * The customer is read only to find the route, and dropped: production sees
  * the order and the rep, never the customer (26 Sep 2026 — see
@@ -4112,7 +4134,10 @@ async function listProductionQueue(
   unit?: string,
   since?: string,
 ): Promise<ProductionOrderRow[]> {
-  const filters: Filter[] = [[SALES_ORDER_FIELD.sapSalesOrder, 'is', 'set']];
+  const filters: Filter[] = [
+    [SALES_ORDER_FIELD.poStatus, '=', PO_STATUS.approved],
+    ['docstatus', '!=', 2],
+  ];
   if (unit) filters.push([SALES_ORDER_FIELD.unit, '=', unit]);
   if (since) filters.push([SALES_ORDER_FIELD.placedOn, '>=', since]);
 
@@ -4142,6 +4167,7 @@ async function listProductionQueue(
       route: isLinkSet(route) ? (route as string) : 'No route set',
       rep: str(r[SALES_ORDER_FIELD.rep]) ?? '',
       unit: str(r[SALES_ORDER_FIELD.unit]),
+      poStatus: str(r[SALES_ORDER_FIELD.poStatus]) ?? '',
       placedOn: (str(r[SALES_ORDER_FIELD.placedOn]) ?? '').slice(0, 10),
       deliveryDate: (str(r[SALES_ORDER_FIELD.deliveryDate]) ?? '').slice(0, 10) || undefined,
       originalDeliveryDate:
@@ -4154,6 +4180,7 @@ async function listProductionQueue(
       editCount: Number(r[SALES_ORDER_FIELD.editCount]) || 0,
       combinedOrder: str(r[SALES_ORDER_FIELD.combinedOrder]),
       sap: sapOf(r),
+      track: trackFieldsOf(r),
     };
   });
 }
@@ -4260,6 +4287,7 @@ async function getOrderForProduction(
     route: isLinkSet(route) ? (route as string) : 'No route set',
     rep: str(doc[SALES_ORDER_FIELD.rep]) ?? '',
     unit: str(doc[SALES_ORDER_FIELD.unit]),
+    poStatus: str(doc[SALES_ORDER_FIELD.poStatus]) ?? '',
     placedOn: (str(doc[SALES_ORDER_FIELD.placedOn]) ?? '').slice(0, 10),
     deliveryDate: (str(doc[SALES_ORDER_FIELD.deliveryDate]) ?? '').slice(0, 10) || undefined,
     originalDeliveryDate:
@@ -4272,6 +4300,7 @@ async function getOrderForProduction(
     editCount: Number(doc[SALES_ORDER_FIELD.editCount]) || 0,
     combinedOrder: str(doc[SALES_ORDER_FIELD.combinedOrder]),
     sap: sapOf(doc),
+    track: trackFieldsOf(doc),
     lines: items.map(toOrderLine),
   };
 }
