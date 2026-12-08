@@ -148,6 +148,11 @@ class _ItemRequestApprovalsScreenState extends State<ItemRequestApprovalsScreen>
   late Future<List<ItemRequest>> _future = Api.getItemRequests();
   final Set<String> _busy = {};
 
+  /// A stage, or 'all': the dashboard's tabs (3 Dec 2026). Opens, as there, on
+  /// what is still with the manager.
+  String _show = kItemRequestWithManager;
+  String? _rep;
+
   void _reload() => setState(() => _future = Api.getItemRequests());
 
   void _snack(String m) {
@@ -155,30 +160,31 @@ class _ItemRequestApprovalsScreenState extends State<ItemRequestApprovalsScreen>
   }
 
   Future<void> _decide(ItemRequest r, bool approve) async {
-    var note = '';
-    if (!approve) {
-      final c = TextEditingController();
-      final ok = await showDialog<bool>(
-        context: context,
-        builder: (ctx) => AlertDialog(
-          title: const Text('Reject request'),
-          content: TextField(
-            controller: c,
-            autofocus: true,
-            maxLines: 2,
-            decoration: const InputDecoration(labelText: 'Why? The rep sees this', border: OutlineInputBorder()),
+    final c = TextEditingController();
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(approve ? 'Approve request' : 'Reject request'),
+        content: TextField(
+          controller: c,
+          autofocus: true,
+          maxLines: 2,
+          decoration: InputDecoration(
+            labelText: approve ? 'Note (optional)' : 'Why? The rep sees this',
+            helperText: approve ? 'The accountant and the rep see this.' : null,
+            border: const OutlineInputBorder(),
           ),
-          actions: [
-            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
-            FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Reject')),
-          ],
         ),
-      );
-      note = c.text.trim();
-      c.dispose();
-      if (ok != true) return;
-      if (note.isEmpty) return _snack('Say why it is rejected.');
-    }
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: Text(approve ? 'Approve' : 'Reject')),
+        ],
+      ),
+    );
+    final note = c.text.trim();
+    c.dispose();
+    if (ok != true) return;
+    if (!approve && note.isEmpty) return _snack('Say why it is rejected.');
     setState(() => _busy.add(r.name));
     try {
       await Api.approveItemRequest(r.name, approve: approve, note: note);
@@ -190,6 +196,26 @@ class _ItemRequestApprovalsScreenState extends State<ItemRequestApprovalsScreen>
       if (mounted) setState(() => _busy.remove(r.name));
     }
   }
+
+  Widget _buttons(ItemRequest r) => Padding(
+        padding: const EdgeInsets.only(top: 10),
+        child: Row(children: [
+          Expanded(
+            child: OutlinedButton(
+              onPressed: _busy.contains(r.name) ? null : () => _decide(r, false),
+              child: const Text('Reject'),
+            ),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: FilledButton(
+              style: FilledButton.styleFrom(backgroundColor: _kOrange),
+              onPressed: _busy.contains(r.name) ? null : () => _decide(r, true),
+              child: const Text('Approve'),
+            ),
+          ),
+        ]),
+      );
 
   @override
   Widget build(BuildContext context) {
@@ -206,50 +232,52 @@ class _ItemRequestApprovalsScreenState extends State<ItemRequestApprovalsScreen>
                 child: Padding(padding: const EdgeInsets.all(20), child: Text(humanError(snap.error), textAlign: TextAlign.center)));
           }
           final all = snap.data!;
-          final waiting = all.where((r) => r.canApprove).toList();
-          // The rest of the team's, decided or with the accountant, below - so
-          // a manager can answer "where is my rep's request?" from here.
-          final rest = all.where((r) => !r.canApprove).toList();
+          final reps = {for (final r in all) if (r.salesPerson.isNotEmpty) r.salesPerson, ?_rep}.toList()..sort();
+          final byRep = all.where((r) => _rep == null || r.salesPerson == _rep).toList();
+          // By label, so a status this build does not know is filed with the
+          // manager, as its label reads and as the dashboard files it.
+          List<ItemRequest> inTab(String tab) =>
+              tab == 'all' ? byRep : byRep.where((r) => r.label == itemRequestLabel(tab)).toList();
+          final shown = inTab(_show);
+          ChoiceChip chip(String tab) => ChoiceChip(
+              label: Text('${tab == 'all' ? 'All' : itemRequestLabel(tab)} (${inTab(tab).length})'),
+              selected: _show == tab,
+              onSelected: (_) => setState(() => _show = tab));
           return RefreshIndicator(
             onRefresh: () async => _reload(),
             child: ListView(padding: const EdgeInsets.all(12), children: [
-              Text(waiting.isEmpty ? 'Nothing waiting for you.' : 'Waiting for you (${waiting.length})',
-                  style: const TextStyle(fontWeight: FontWeight.bold)),
+              if (reps.length > 1) ...[
+                DropdownButtonFormField<String?>(
+                  initialValue: _rep,
+                  isExpanded: true,
+                  decoration: const InputDecoration(labelText: 'Rep', border: OutlineInputBorder(), isDense: true),
+                  items: [
+                    const DropdownMenuItem(child: Text('All reps')),
+                    for (final r in reps) DropdownMenuItem(value: r, child: Text(r, overflow: TextOverflow.ellipsis)),
+                  ],
+                  onChanged: (v) => setState(() => _rep = v),
+                ),
+                const SizedBox(height: 8),
+              ],
+              Wrap(spacing: 8, runSpacing: 4, children: [
+                for (final tab in [kItemRequestWithManager, kItemRequestWithAccountant, 'Done', 'Rejected', 'all'])
+                  chip(tab),
+              ]),
               const SizedBox(height: 8),
-              for (final r in waiting)
+              if (shown.isEmpty)
+                Padding(
+                  padding: const EdgeInsets.all(24),
+                  child: Text(
+                      _show == kItemRequestWithManager || _show == kItemRequestWithAccountant
+                          ? 'Nothing waiting.'
+                          : 'No requests.',
+                      textAlign: TextAlign.center),
+                ),
+              for (final r in shown)
                 Padding(
                   padding: const EdgeInsets.only(bottom: 8),
-                  child: _RequestCard(
-                    r: r,
-                    showRep: true,
-                    actions: Padding(
-                      padding: const EdgeInsets.only(top: 10),
-                      child: Row(children: [
-                        Expanded(
-                          child: OutlinedButton(
-                            onPressed: _busy.contains(r.name) ? null : () => _decide(r, false),
-                            child: const Text('Reject'),
-                          ),
-                        ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: FilledButton(
-                            style: FilledButton.styleFrom(backgroundColor: _kOrange),
-                            onPressed: _busy.contains(r.name) ? null : () => _decide(r, true),
-                            child: const Text('Approve'),
-                          ),
-                        ),
-                      ]),
-                    ),
-                  ),
+                  child: _RequestCard(r: r, showRep: true, actions: r.canApprove ? _buttons(r) : null),
                 ),
-              if (rest.isNotEmpty) ...[
-                const SizedBox(height: 12),
-                const Text('Earlier requests', style: TextStyle(fontWeight: FontWeight.bold)),
-                const SizedBox(height: 8),
-                for (final r in rest)
-                  Padding(padding: const EdgeInsets.only(bottom: 8), child: _RequestCard(r: r, showRep: true)),
-              ],
             ]),
           );
         },

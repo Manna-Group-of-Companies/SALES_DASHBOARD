@@ -43,10 +43,22 @@ runs*. That puts one obligation on **both** apps, and it is a shared rule:
 > until somebody happens to press Sync.
 
 Today that is two places on each side: approving an order (`decideOrder` /
-`approveSalesOrderPO`) and converting a lead order, which creates the Sales
-Order already approved (`approveLeadOrder` / `_salesOrderFromLeadOrder`). The
-request is fire-and-forget — the approval stands whether it lands or not — and
-a failure is logged, because nothing sweeps the order up afterwards.
+`approveSalesOrderPO`) and converting a lead order, which raises the Sales
+Order asking for approved (`approveLeadOrder` / `_salesOrderFromLeadOrder`).
+Since 3 December 2026 a conversion asks only once it has read the saved order
+back still approved: the server holds a converted order SAP would refuse (see
+*Held, not refused* below), and an order held is not the sync's. The request
+is fire-and-forget — the approval stands whether it lands or not — and a
+failure is logged, because nothing sweeps the order up afterwards.
+
+**The GM's approval is one of them — 7 December 2026.** Until then the GM
+could approve an order back to the sales manager (`Pending Final Approval`),
+which is not the gate, and SAL-ORD-2026-00195 waited four days for a push
+nobody knew was owed. Both apps now send the GM's approval as `PO Approved -
+Ready for SAP` and ask for the sync; and the Server Script
+`manna_sap_ready_on_approval` saves any step into `Pending Final Approval`
+as approved and raises the flag itself, for a build that still offers the
+old button.
 
 ---
 
@@ -650,6 +662,28 @@ name in Manna Treads - still shows up as the sync's error afterwards. System
 Manager is let through. Fixing an order that was refused after approval still
 means clearing `custom_mt_sync_error` and raising the sync
 (`manna_sap_order_request_sync`), as was done for those four that day.
+
+**Held, not refused, when raised already approved — added 3 December 2026.**
+The same script looked only at the step into approval of a saved order, so
+an order *inserted* approved went past it - and only a lead order's
+conversion does that, on either app. 00165 was one (LO-00011, converted on a
+phone). The conversion makes the customer in the same breath, so that
+customer has no Manna Treads code until the office creates it in SAP and sets
+`custom_bp_code`. Refusing the insert would leave the new customer with no
+order behind it, so the script **holds** it instead (the user's choice): it
+saves the order at `Pending Approval`, in the Manager's queue where PASS M
+does not look, with the same reasons as a message. Both apps read the saved
+status back, ask for the sync only when it stayed approved, and otherwise
+tell the Manager the order waits for approval. Once the code is on the
+customer the Manager approves it like any order and the check above runs.
+What a conversion must send for PASS M to take the order at all - the unit
+in `custom_company` (an order with none goes to PASS A, Hi-Tech direct), the
+per-family line breakdown, a delivery date not before today - is pinned in
+`shared/fixtures/lead_conversion.json`. Until that day the dashboard sent
+neither the unit nor the breakdown.
+
+**Still open:** nothing tells the office that a converted customer needs
+creating in SAP; the Manager has to ask.
 
 **Not handled yet:** an order edited, rejected or cancelled in ERPNext after
 its Manna Treads orders were made. They are not changed or cancelled in SAP.

@@ -308,12 +308,79 @@ class _LocationsQueue extends StatefulWidget {
 }
 
 class _LocationsQueueState extends _QueueState<_LocationsQueue, _Place> {
+  /// Everything waiting, whoever captured it.
+  List<_Place> _all = const [];
+  String? _rep;
+
+  /// What the queue lists: [_all] narrowed to [_rep]. One list, refilled in
+  /// place, so picking a rep re-filters what is loaded instead of reading the
+  /// three queues and their photos again.
+  final List<_Place> _shown = [];
+
   @override
-  Future<List<_Place>> load() => _loadPlaces();
+  Future<List<_Place>> load() async {
+    final all = await _loadPlaces();
+    // The rep picker sits above the list, outside what the load rebuilds.
+    if (mounted) setState(() => _all = all);
+    return _narrow();
+  }
+
+  List<_Place> _narrow() => _shown
+    ..clear()
+    ..addAll(_all.where((p) => _rep == null || p.rep == _rep));
+
   @override
   String keyOf(_Place p) => '${p.kind}:${p.name}';
   @override
-  String get emptyText => 'No locations to verify.';
+  String get emptyText => _rep == null
+      ? 'No locations to verify.'
+      : 'Nothing left to verify from $_rep.';
+
+  /// The dashboard's rep filter (3 Dec 2026), with each rep's count so the
+  /// manager sees whose captures are piling up. One rep is nothing to filter.
+  @override
+  Widget build(BuildContext context) {
+    final left = [for (final p in _all) if (!_done.contains(keyOf(p))) p];
+    final perRep = <String, int>{?_rep: 0};
+    for (final p in left) {
+      if (p.rep.isNotEmpty) perRep[p.rep] = (perRep[p.rep] ?? 0) + 1;
+    }
+    final reps = perRep.keys.toList()..sort();
+    return Column(children: [
+      if (reps.length > 1 || _rep != null)
+        Container(
+          width: double.infinity,
+          color: Colors.white,
+          padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10),
+            decoration: BoxDecoration(
+                border: Border.all(color: kLine),
+                borderRadius: BorderRadius.circular(12)),
+            child: DropdownButtonHideUnderline(
+              child: DropdownButton<String?>(
+                value: _rep,
+                isExpanded: true,
+                style: const TextStyle(fontSize: 13, color: Colors.black87),
+                items: [
+                  DropdownMenuItem(child: Text('All reps (${left.length})')),
+                  for (final r in reps)
+                    DropdownMenuItem(
+                        value: r,
+                        child: Text('$r (${perRep[r]})',
+                            overflow: TextOverflow.ellipsis)),
+                ],
+                onChanged: (r) => setState(() {
+                  _rep = r;
+                  _narrow();
+                }),
+              ),
+            ),
+          ),
+        ),
+      Expanded(child: super.build(context)),
+    ]);
+  }
 
   static const _kindLabel = {
     'customer': 'Customer',

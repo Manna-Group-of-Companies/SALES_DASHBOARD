@@ -30,7 +30,23 @@
 # CardName, that an item exists in Manna Treads SAP under the same name, the
 # bill-to state. Those still surface as the sync's error on the order.
 #
-# System Manager and Administrator are let through, as by
+# An order RAISED already approved is held, not refused (3 Dec 2026, the
+# user's choice). Only a lead order's conversion does that, on either app, and
+# it makes the customer in the same breath, so the customer is new and has no
+# Manna Treads code until the office creates it in SAP and sets the code.
+# Refusing would leave that customer behind with no order, and a phone
+# replaying the conversion would try again and again. So the order is saved at
+# 'Pending Approval', in the Manager's queue, where PASS M does not look; once
+# the code is on the customer the Manager approves it and the check above runs
+# as for any order. Until 3 Dec inserts were not looked at, which is how a
+# conversion could still sit approved and out of SAP as SAL-ORD-2026-00165
+# (LO-00011, converted on a phone) did from 18 to 26 Nov.
+#
+# Since 7 Dec 2026 it also makes the GM's approval the push: a step into
+# 'Pending Final Approval' is saved as 'PO Approved - Ready for SAP' and the
+# order sync is asked for - see the end of the script.
+#
+# System Manager and Administrator are let through the check, as by
 # manna_payment_commitment_order: IT can still push an order it knows better
 # about. shared/fixtures/sap_ready_on_approval.json pins the rule;
 # app/server/test_sap_ready_on_approval.py runs this copy of it.
@@ -83,10 +99,12 @@ def problems_of(customer_code, lines):
 
 APPROVED = "PO Approved - Ready for SAP"
 FINAL = "Pending Final Approval"
+HELD = "Pending Approval"
 UNIT = "Manna Treads"
 
-if not doc.is_new() and doc.docstatus < 2:
-    before = doc.get_doc_before_save()
+if doc.docstatus < 2:
+    # An insert has no saved copy, so its status counts as a step from nothing.
+    before = None if doc.is_new() else doc.get_doc_before_save()
     old = ((before.get("custom_po_status") if before else "") or "").strip()
     new = (doc.get("custom_po_status") or "").strip()
     if new != old and new in (APPROVED, FINAL) and (doc.get("custom_company") or "").strip() == UNIT \
@@ -97,6 +115,39 @@ if not doc.is_new() and doc.docstatus < 2:
         if not is_sys:
             code = frappe.db.get_value("Customer", doc.customer, "custom_bp_code") if doc.customer else ""
             probs = problems_of(code, doc.get("items"))
-            if probs:
+            if probs and doc.is_new():
+                # Held, not refused - see the header. The apps read the saved
+                # status back and say so; Desk shows this.
+                doc.custom_po_status = HELD
+                frappe.msgprint("Raised, but not approved - this order would not go to SAP: " + "; ".join(probs)
+                                + ". It waits for approval; approve it once that is fixed.")
+            elif probs:
                 frappe.throw("Not approved - this order would not go to SAP: " + "; ".join(probs)
                              + ". Fix it, then approve again.")
+
+    # The GM's approval IS the push (7 Dec 2026, the user: "once the GM or the
+    # Manager has approved it must go to SAP, whatever happens").
+    # SAL-ORD-2026-00195 was approved by the GM on 3 Dec with the button that
+    # handed it back to the Manager, and sat at 'Pending Final Approval' and
+    # out of SAP for four days until the Manager pushed it. Both apps now send
+    # the GM's approval as approved; this is for the builds still on phones
+    # that offer the old button, and for anything else that writes the status.
+    # Whatever steps into 'Pending Final Approval' is saved approved instead,
+    # its rates locked as the push locks them, and the order sync is asked for
+    # - an old build does not ask. Any unit: PASS A's gate is the same status.
+    # After the check above, so an order SAP would refuse is still refused (or
+    # held, and then it is no longer at this status).
+    if new != old and (doc.get("custom_po_status") or "").strip() == FINAL:
+        doc.custom_po_status = APPROVED
+        doc.custom_rate_approved = 1
+        for it in doc.get("items") or []:
+            it.update({"custom_rate_approved": 1})
+        # The approval must stand whether or not the flag lands, so a failure
+        # is logged, not raised; the order then waits for a press of Sync.
+        try:
+            ctl = frappe.get_doc("SAP Order Sync Control")
+            ctl.sync_requested = 1
+            ctl.sync_requested_by = frappe.session.user
+            ctl.save(ignore_permissions=True)
+        except Exception:
+            frappe.log_error(title="manna_sap_ready_on_approval: could not ask for the order sync")

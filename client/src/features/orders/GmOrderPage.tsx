@@ -222,17 +222,17 @@ export function GmOrderPage() {
   // ------------------------------------------------------------ actions ---
 
   /*
-   * The GM's approval is a credit decision, not a push. It sends the order
-   * back to the sales manager at `Pending Final Approval`, and the sales
-   * manager pushes it to SAP (credit_commitment.json). The note, if any, goes
-   * first as a comment, so the sales manager reads it beside the commitment.
+   * The GM's approval is the credit decision and, since 7 Dec 2026, the push
+   * to SAP (credit_commitment.json). The note, if any, goes first as a
+   * comment, so the sales manager reads it beside the commitment.
    */
   /**
-   * `push` (17 Nov 2026, the user): the GM approves AND sends the order to
-   * SAP in one step, instead of handing it back to the sales manager. On an
-   * order the GM already approved it is only the push.
+   * The GM's approval sends the order to SAP in the same step. Since 7 Dec
+   * 2026 (the user) it is the only approval: the one that handed the order
+   * back to the sales manager left SAL-ORD-2026-00195 out of SAP for four
+   * days. On an order the GM approved before that, it is only the push.
    */
-  const approve = async (push = false) => {
+  const approve = async (push = true) => {
     if (!order || !user) return;
     setBusy(push ? 'push' : 'approve');
     setError(null);
@@ -261,7 +261,7 @@ export function GmOrderPage() {
       }
       const saved = await Api.sales.decideOrder({
         id: order.id,
-        decision: push ? 'gmPush' : 'gmApprove',
+        decision: 'gmPush',
         rateEdits,
         role: user.role,
         condition: terms.trim() ? { text: terms, dueDate: due } : undefined,
@@ -696,10 +696,9 @@ export function GmOrderPage() {
             </Card>
           ) : gmApproved ? (
             /*
-             * Approved, and with the sales manager to push. The GM does not
-             * push (credit_commitment.json), but may withdraw the approval
-             * until it has gone — which rejects the order and closes its
-             * condition.
+             * Approved before 7 Dec 2026 and never pushed: the GM may push
+             * it (credit_commitment.json), or withdraw the approval until it
+             * has gone — which rejects the order and closes its condition.
              */
             <Card
               title="Approved — Awaiting SAP Push"
@@ -771,7 +770,7 @@ export function GmOrderPage() {
                   rows={2}
                   value={smNote}
                   onChange={(e) => setSmNote(e.target.value)}
-                  placeholder="Push only once the cheque is in hand"
+                  placeholder="Anything the sales manager should know"
                   disabled={!!busy || editing}
                 />
               </Field>
@@ -787,13 +786,6 @@ export function GmOrderPage() {
                     disabled={!acts.gmPush || !!busy || editing || Boolean(termsProblem)}
                   >
                     {terms.trim() ? 'Approve with condition & Push to SAP' : 'Approve & Push to SAP'}
-                  </Button>
-                  <Button
-                    onClick={() => void approve()}
-                    loading={busy === 'approve'}
-                    disabled={!acts.gmApprove || !!busy || editing || Boolean(termsProblem)}
-                  >
-                    {terms.trim() ? 'Approve with condition' : 'Approve'} (back to the manager)
                   </Button>
                   <Button
                     variant="ghost"

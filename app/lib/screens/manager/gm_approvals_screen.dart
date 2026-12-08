@@ -5,10 +5,17 @@ import 'package:flutter/material.dart';
 import 'package:manna_field_sales/core/payment_commitment.dart';
 import 'package:manna_field_sales/core/credit.dart';
 import 'package:manna_field_sales/core/credit_commitment.dart';
+import 'package:manna_field_sales/core/credit_condition.dart' show kCondAwaiting;
 import 'package:manna_field_sales/core/errors.dart';
 import 'package:manna_field_sales/models/approval.dart';
+import 'package:manna_field_sales/screens/manager/gm_follow_up_screen.dart'
+    show GMFollowUpScreen;
 import 'package:manna_field_sales/screens/manager/manager_order_review_screen.dart';
+import 'package:manna_field_sales/screens/manager/manager_ui.dart' show moneyShort;
+import 'package:manna_field_sales/screens/requests/payment_commitments_screen.dart'
+    show CommitmentRecordCard;
 import 'package:manna_field_sales/widgets/gm_condition_dialog.dart';
+import 'package:manna_field_sales/widgets/reject_reason_dialog.dart';
 import 'package:manna_field_sales/core/pick_list.dart';
 import 'package:manna_field_sales/core/order_track.dart';
 import 'package:manna_field_sales/widgets/order_track_view.dart';
@@ -31,6 +38,21 @@ bool inGmQueue(Map<String, dynamic> r) {
   return sap.isEmpty || sap == 'null';
 }
 
+/// Reps' answers waiting on the GM: conditions a rep has answered, at
+/// Awaiting Review, as the dashboard's menu counts them beside Follow-up.
+/// One read for this screen's tile and the home's Follow-up tile.
+Future<int> countRepAnswers() => Api.getCount(
+    'Manna Credit Condition', '[["status","=","$kCondAwaiting"]]');
+
+/// The queue, each Sales Order's customer debt by age (keyed by order), and
+/// the two Follow-up counts for the tiles — null when they could not be read.
+typedef _Queue = ({
+  List<Approval> items,
+  Map<String, Aging> aging,
+  int? answered,
+  int? awaitingPush,
+});
+
 class GMApprovalsScreen extends StatefulWidget {
   const GMApprovalsScreen({super.key});
   @override
@@ -38,16 +60,28 @@ class GMApprovalsScreen extends StatefulWidget {
 }
 
 class _GMApprovalsScreenState extends State<GMApprovalsScreen> {
-  late Future<List<Approval>> _future;
+  late Future<_Queue> _future;
+
+  /// The search over the cards, as on the dashboard's queue. A controller of
+  /// its own, so what the GM typed survives the reload after each decision.
+  final _search = TextEditingController();
+
   @override
   void initState() {
     super.initState();
     _future = _load();
   }
 
+  @override
+  void dispose() {
+    _search.dispose();
+    super.dispose();
+  }
+
   void _reload() => setState(() { _future = _load(); });
 
-  Future<List<Approval>> _load() async {
+  Future<_Queue> _load() async {
+    final counts = _followUpCounts();
     final res = await Future.wait([
       Api.getPendingGMSalesOrderPOs(),
       Api.getPendingGMLeadOrderPOs(),
@@ -82,6 +116,7 @@ class _GMApprovalsScreenState extends State<GMApprovalsScreen> {
     // limit, so the credit picture is the decision — what they owe now, what
     // this order adds, and what the limit was. Without all three the GM is
     // being asked to approve a number with nothing to weigh it against.
+    final aging = <String, Aging>{};
     await Future.wait(out.map((a) async {
       if (a.kind != 'gm_so_po') return;
       final party = (a.party ?? '').toString();
@@ -93,6 +128,7 @@ class _GMApprovalsScreenState extends State<GMApprovalsScreen> {
         // The second reason an order is here (11 Oct 2026): overdue past the
         // customer's payment terms, by the rule in core/credit.dart.
         final row = await Api.getCustomerCreditRow(party);
+        aging[a.name] = agingOf(row);
         if (escalationOf(row, a.orderTotal).pastTerms) {
           a.pastTerms = pastTermsPhrase(row);
         }
@@ -101,7 +137,30 @@ class _GMApprovalsScreenState extends State<GMApprovalsScreen> {
         // rather than as zero, which would read as "owes nothing".
       }
     }));
-    return out;
+    final c = await counts;
+    return (
+      items: out,
+      aging: aging,
+      answered: c?.answered,
+      awaitingPush: c?.awaitingPush,
+    );
+  }
+
+  /// What else waits on the GM, counted as the dashboard's queue counts it:
+  /// reps' answers to the GM's conditions, and orders the GM approved that
+  /// are not yet pushed to SAP. Both are worked in Follow-up; counted here so
+  /// they are seen from the screen the GM opens first. Never fails the queue.
+  static Future<({int answered, int awaitingPush})?> _followUpCounts() async {
+    try {
+      final n = await Future.wait([
+        countRepAnswers(),
+        Api.getCount(
+            'Sales Order', '[["custom_po_status","=","$kPoFinalApproval"]]'),
+      ]);
+      return (answered: n[0], awaitingPush: n[1]);
+    } catch (_) {
+      return null;
+    }
   }
 
   /// Opens the full order review, where the GM can change anything — the
@@ -115,6 +174,40 @@ class _GMApprovalsScreenState extends State<GMApprovalsScreen> {
     _reload();
   }
 
+  Future<void> _openFollowUp() async {
+    await Navigator.push(context,
+        MaterialPageRoute(builder: (_) => const GMFollowUpScreen()));
+    _reload();
+  }
+
+  /// The dashboard queue's tiles (GmQueuePage), two to a row on a phone.
+  Widget _tiles(_Queue q) {
+    final value = q.items.fold<double>(
+        0, (s, a) => s + (a.amount is num ? (a.amount as num).toDouble() : 0));
+    final over =
+        q.items.fold<double>(0, (s, a) => s + GmEscalationCard.overBy(a));
+    String count(int? n) => n == null ? '—' : '$n';
+    return LayoutBuilder(builder: (context, box) {
+      final w = (box.maxWidth - 8) / 2;
+      return Wrap(spacing: 8, runSpacing: 8, children: [
+        for (final t in [
+          _Tile('Waiting on you', '${q.items.length}',
+              q.items.isEmpty ? 'Nothing waiting' : '${moneyShort(value)} of orders',
+              color: q.items.isEmpty ? null : GmEscalationCard._amber),
+          _Tile('Over the limit', moneyShort(over), 'if all are approved',
+              color: over > 0 ? GmEscalationCard._red : null),
+          _Tile("Reps' answers", count(q.answered), 'to review in Follow-up',
+              color: (q.answered ?? 0) > 0 ? GmEscalationCard._amber : null,
+              onTap: _openFollowUp),
+          _Tile('Awaiting SAP push', count(q.awaitingPush),
+              'with the sales manager',
+              onTap: _openFollowUp),
+        ])
+          SizedBox(width: w, child: t),
+      ]);
+    });
+  }
+
   /// Approve on the rep's commitment, which becomes their condition.
   ///
   /// The GM's yes on an over-limit order used to leave no trace of what was
@@ -123,8 +216,10 @@ class _GMApprovalsScreenState extends State<GMApprovalsScreen> {
   /// the words start as the rep's own commitment, and with one on the order
   /// the condition is required — `askGmCondition` and
   /// `Api.approveEscalatedOrder` both hold that line.
-  /// [push] (17 Nov 2026, the user): the GM approves AND pushes to SAP.
-  Future<void> _act(Approval a, bool approve, {bool push = false}) async {
+  /// The approval is the push to SAP (7 Dec 2026, the user): the one that
+  /// handed the order back to the sales manager left SAL-ORD-2026-00195 out
+  /// of SAP for four days.
+  Future<void> _act(Approval a, bool approve, {bool push = true}) async {
     GmApproval? terms;
     // Only on a real Sales Order, and only on the way in. A rejection carries
     // no obligation, and a Lead Order has no customer to hang one on yet.
@@ -133,9 +228,20 @@ class _GMApprovalsScreenState extends State<GMApprovalsScreen> {
           party: '${a.party}',
           rep: '${a.rep}',
           commitment: a.commitment,
-          commitmentDue: a.commitmentDue);
+          commitmentDue: a.commitmentDue,
+          push: true);
       // Backing out is not approving.
       if (terms == null || !mounted) return;
+    }
+    // Rejecting was one tap with no question until 3 Dec 2026. Now asked,
+    // with an optional reason posted to the thread as the dashboard does.
+    // A lead order has no Sales Order thread to hold the reason.
+    String reason = '';
+    if (!approve && a.kind == 'gm_so_po') {
+      final d = await askRejectReason(context,
+          title: 'Reject ${a.name}?', body: 'It goes back to the rep.');
+      if (d == null || !mounted) return;
+      reason = d.reason;
     }
 
     try {
@@ -162,8 +268,12 @@ class _GMApprovalsScreenState extends State<GMApprovalsScreen> {
             await Api.givePaymentCommitment(a.name, t.dueIso, t.condition, customerName: '${a.party}');
           }
           conditionSaved = await Api.approveEscalatedOrder(a.name,
-              condition: t.condition, dueDateIso: t.dueIso, push: push);
+              condition: t.condition, dueDateIso: t.dueIso, push: true);
         } else {
+          if (reason.isNotEmpty) {
+            await Api.addCreditComment(
+                salesOrder: a.name, comment: 'Rejected: $reason');
+          }
           await Api.approveSalesOrderPO(a.name, false);
         }
       } else {
@@ -193,13 +303,12 @@ class _GMApprovalsScreenState extends State<GMApprovalsScreen> {
         return;
       }
       if (mounted) {
-        // The GM's approval is not a push: say where the order went, so
-        // nobody waits for it to turn up in SAP.
+        // Say where the order went: the GM's approval sends it to SAP.
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(
             content: Text(!approve
                 ? 'Rejected ${a.name}'
                 : a.kind == 'gm_so_po'
-                    ? 'Approved ${a.name} — back with the sales manager to push to SAP'
+                    ? 'Approved ${a.name} and sent to SAP'
                     : 'Approved ${a.name}')));
       }
       _reload();
@@ -217,7 +326,7 @@ class _GMApprovalsScreenState extends State<GMApprovalsScreen> {
       appBar: AppBar(title: const Text('Escalated to You'), actions: [
         IconButton(icon: const Icon(Icons.refresh), onPressed: _reload),
       ]),
-      body: FutureBuilder<List<Approval>>(
+      body: FutureBuilder<_Queue>(
         future: _future,
         builder: (context, snap) {
           if (snap.connectionState != ConnectionState.done) {
@@ -226,51 +335,130 @@ class _GMApprovalsScreenState extends State<GMApprovalsScreen> {
           if (snap.hasError) {
             return Center(child: Text(humanError(snap.error)));
           }
-          final items = snap.data!;
-          if (items.isEmpty) {
-            return const Center(
-              child: Padding(
-                padding: EdgeInsets.all(24),
-                child: Column(mainAxisSize: MainAxisSize.min, children: [
-                  Icon(Icons.verified_outlined,
-                      size: 44, color: Color(0xFF16794B)),
-                  SizedBox(height: 10),
-                  Text('Nothing escalated to you',
-                      style:
-                          TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
-                  SizedBox(height: 4),
-                  Text('Over-limit and overdue orders appear here.',
-                      textAlign: TextAlign.center,
-                      style: TextStyle(color: Colors.black54)),
-                ]),
-              ),
-            );
-          }
+          final q = snap.data!;
+          final items = q.items;
+          final words = _search.text.trim().toLowerCase();
+          final shown = items
+              .where((a) =>
+                  words.isEmpty ||
+                  [a.name, a.partyName, a.party, a.rep]
+                      .any((v) => '${v ?? ''}'.toLowerCase().contains(words)))
+              .toList();
           return RefreshIndicator(
             onRefresh: () async {
               _reload();
               await _future;
             },
-            child: ListView.builder(
-              padding: const EdgeInsets.all(12),
-              itemCount: items.length,
-              itemBuilder: (_, i) {
-                final a = items[i];
-                return GmEscalationCard(
-                  approval: a,
-                  onOpen: () => _open(a),
-                  onApprove: () => _act(a, true),
-                  onReject: () => _act(a, false),
-                  // A customer order only: a lead order has no SAP order yet.
-                  onApproveAndPush: a.kind == 'gm_so_po' ? () => _act(a, true, push: true) : null,
-                );
-              },
-            ),
+            // The tiles stay with nothing escalated: what waits in Follow-up
+            // is still the GM's.
+            child: ListView(padding: const EdgeInsets.all(12), children: [
+              _tiles(q),
+              const SizedBox(height: 12),
+              if (items.isEmpty)
+                const Center(
+                  child: Padding(
+                    padding: EdgeInsets.all(24),
+                    child: Column(mainAxisSize: MainAxisSize.min, children: [
+                      Icon(Icons.verified_outlined,
+                          size: 44, color: Color(0xFF16794B)),
+                      SizedBox(height: 10),
+                      Text('Nothing escalated to you',
+                          style: TextStyle(
+                              fontSize: 16, fontWeight: FontWeight.w600)),
+                      SizedBox(height: 4),
+                      Text('Over-limit and overdue orders appear here.',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(color: Colors.black54)),
+                    ]),
+                  ),
+                )
+              else ...[
+                TextField(
+                  controller: _search,
+                  decoration: const InputDecoration(
+                      prefixIcon: Icon(Icons.search),
+                      hintText: 'Order, customer or rep',
+                      isDense: true,
+                      border: OutlineInputBorder()),
+                  onChanged: (_) => setState(() {}),
+                ),
+                const SizedBox(height: 12),
+                if (shown.isEmpty)
+                  const Padding(
+                    padding: EdgeInsets.all(24),
+                    child: Text('No matching orders',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(color: Colors.black54)),
+                  ),
+                for (final a in shown)
+                  GmEscalationCard(
+                    key: ValueKey(a.name),
+                    approval: a,
+                    aging: q.aging[a.name],
+                    onOpen: () => _open(a),
+                    onApprove: () => _act(a, true),
+                    onReject: () => _act(a, false),
+                    // A customer order only: a lead order has no SAP order yet.
+                    onApproveAndPush: a.kind == 'gm_so_po' ? () => _act(a, true, push: true) : null,
+                  ),
+              ],
+            ]),
           );
         },
       ),
     );
   }
+}
+
+/// One figure over the queue: a label, the figure, and a line under it.
+class _Tile extends StatelessWidget {
+  const _Tile(this.label, this.value, this.foot, {this.color, this.onTap});
+
+  final String label;
+  final String value;
+  final String foot;
+  final Color? color;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) => Card(
+        margin: EdgeInsets.zero,
+        elevation: 0,
+        shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(12),
+            side: const BorderSide(color: Color(0xFFDBE2EA))),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(12),
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+            child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(label.toUpperCase(),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                          fontSize: 10,
+                          letterSpacing: 0.4,
+                          color: Colors.black54)),
+                  const SizedBox(height: 2),
+                  Text(value,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                          fontSize: 20,
+                          fontWeight: FontWeight.w700,
+                          color: color)),
+                  Text(foot,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                          fontSize: 11, color: Colors.black54)),
+                ]),
+          ),
+        ),
+      );
 }
 
 /// One order escalated to the GM: who it is for, the credit picture drawn,
@@ -286,6 +474,7 @@ class GmEscalationCard extends StatelessWidget {
     required this.onApprove,
     required this.onReject,
     this.onApproveAndPush,
+    this.aging,
     this.today,
   });
 
@@ -297,11 +486,23 @@ class GmEscalationCard extends StatelessWidget {
   /// The GM approves AND pushes to SAP in one step (17 Nov 2026, the user).
   final VoidCallback? onApproveAndPush;
 
+  /// How old the customer's debt is, from the credit row the queue reads;
+  /// null when it was not read.
+  final Aging? aging;
+
   /// The day the waiting time is counted to; today when not given.
   final DateTime? today;
 
   static const _red = Color(0xFFB3261E);
   static const _amber = Color(0xFF9A6206);
+
+  /// How far this order takes the customer past their limit. Zero within
+  /// it, and zero with no limit set, which the card never calls "over" —
+  /// the queue's "Over the limit" tile adds up the same figure.
+  static double overBy(Approval a) {
+    final over = a.custOutstanding + a.orderTotal - a.custLimit;
+    return a.custLimit > 0 && over > 0 ? over : 0;
+  }
 
   /// A figure in rupees with Indian grouping: ₹6,57,629.
   static String inr(num v) {
@@ -433,13 +634,51 @@ class GmEscalationCard extends StatelessWidget {
     });
   }
 
+  /// The debt in SAP's four age buckets, oldest last and only the oldest
+  /// marked — core/credit.dart's rule, which the order review draws in full.
+  /// Short figures, as on the dashboard's queue, so four fit a phone.
+  Widget _agingRow(Aging g) => Row(children: [
+        for (final b in g.buckets)
+          Expanded(
+            child: Container(
+              margin: const EdgeInsets.symmetric(horizontal: 2),
+              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 5),
+              decoration: BoxDecoration(
+                  color: b.overdue
+                      ? const Color(0xFFFDECEA)
+                      : const Color(0xFFF8FAFC),
+                  borderRadius: BorderRadius.circular(6)),
+              child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(b.label.replaceFirst(' days', 'd'),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                            fontSize: 10, color: Colors.black54)),
+                    FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: Alignment.centerLeft,
+                      child: Text(moneyShort(b.amount),
+                          style: TextStyle(
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w700,
+                              color: b.overdue ? _red : null)),
+                    ),
+                  ]),
+            ),
+          ),
+      ]);
+
   @override
   Widget build(BuildContext context) {
     final a = approval;
     final isSo = a.kind == 'gm_so_po';
     final projected = a.custOutstanding + a.orderTotal;
-    final over = projected - a.custLimit;
-    final isOver = a.custLimit > 0 && over > 0;
+    final over = overBy(a);
+    final isOver = over > 0;
+    final g = aging;
+    final party = '${a.party ?? ''}'.trim();
     final wait = waited(a.placedOn, today ?? DateTime.now());
     final fresh = wait.startsWith('Raised');
     final who = a.partyName.isNotEmpty ? a.partyName : '${a.party ?? ''}';
@@ -518,6 +757,22 @@ class GmEscalationCard extends StatelessWidget {
                 padding: const EdgeInsets.only(top: 4),
                 child: Text('Overdue: ${a.pastTerms}',
                     style: const TextStyle(fontSize: 11.5, color: _red)),
+              ),
+            // How old the debt is, once SAP has sent the breakdown: four
+            // zeros beside a real balance would say nothing is overdue.
+            if (g != null && g.bucketsKnown) ...[
+              const SizedBox(height: 8),
+              _agingRow(g),
+            ],
+            // The customer's record of payment commitments, as on the order
+            // review; it draws nothing for one who never gave any. Keyed by
+            // customer so a card reused for another order never shows this
+            // one's record while that one loads.
+            if (party.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: CommitmentRecordCard(
+                    key: ValueKey(party), customer: party),
               ),
             // What the customer promised in return — the other half of the
             // question, so it is on the card rather than a tap away.
@@ -599,12 +854,17 @@ class GmEscalationCard extends StatelessWidget {
                     onPressed: onReject,
                     icon: const Icon(Icons.close),
                     label: const Text('Reject'))),
-            const SizedBox(width: 8),
-            Expanded(
-                child: FilledButton.icon(
-                    onPressed: onApprove,
-                    icon: const Icon(Icons.check),
-                    label: const Text('Approve'))),
+            // A customer order has one approval, the push above (7 Dec
+            // 2026): the plain Approve handed it back to the sales manager
+            // and left it out of SAP. A lead order keeps it.
+            if (onApproveAndPush == null) ...[
+              const SizedBox(width: 8),
+              Expanded(
+                  child: FilledButton.icon(
+                      onPressed: onApprove,
+                      icon: const Icon(Icons.check),
+                      label: const Text('Approve'))),
+            ],
           ]),
         ]),
       ),

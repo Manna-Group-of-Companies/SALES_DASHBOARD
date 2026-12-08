@@ -13,15 +13,22 @@ class HomeTile extends StatelessWidget {
   final IconData icon;
   final VoidCallback onTap;
 
+  /// What waits behind the tile, as the dashboard's menu counts it beside
+  /// the same entry (3 Dec 2026). Nothing is drawn at 0, nor while it is not
+  /// known (null), which is all a failed read leaves.
+  final int? count;
+
   const HomeTile({
     super.key,
     required this.label,
     required this.icon,
     required this.onTap,
+    this.count,
   });
 
   @override
   Widget build(BuildContext context) {
+    final n = count ?? 0;
     return InkWell(
       onTap: onTap,
       child: Card(
@@ -31,7 +38,13 @@ class HomeTile extends StatelessWidget {
             mainAxisAlignment: MainAxisAlignment.center,
             crossAxisAlignment: CrossAxisAlignment.center,
             children: [
-              Icon(icon, size: 40, color: const Color(0xFFF46A21)),
+              // Material's red, where the dashboard's badge is orange: on this
+              // orange icon an orange badge would not be seen.
+              Badge.count(
+                count: n,
+                isLabelVisible: n > 0,
+                child: Icon(icon, size: 40, color: const Color(0xFFF46A21)),
+              ),
               const SizedBox(height: 8),
               Text(
                 label,

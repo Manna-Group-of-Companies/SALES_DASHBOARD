@@ -6,10 +6,16 @@
 // (core/product_sales.dart, held to shared/fixtures/product_sales.json).
 // "Sold" means ordered, money is before GST, and India and the UAE are never
 // added together. Read-only, like the dashboard's.
+//
+// Today's stock beside each product from 3 Dec 2026 (core/product_stock.dart),
+// read once for the report and its product pages and not again when the month
+// changes: it is the shelf now, whichever month is on screen.
 
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
 
 import 'package:manna_field_sales/core/product_sales.dart';
+import 'package:manna_field_sales/core/product_stock.dart';
 import 'package:manna_field_sales/core/utils.dart' show serverNow;
 import 'package:manna_field_sales/screens/manager/manager_ui.dart';
 import 'package:manna_field_sales/services/api.dart';
@@ -24,6 +30,12 @@ String _kg(double v) => '${salesMoney(v, 'INR').substring(4)} kg';
 /// Who sold a line, or "No rep", as the dashboard names an unset one.
 String _repOf(SoldLine l) => l.rep.trim().isEmpty ? 'No rep' : l.rep;
 
+Tone _stockTone(ProductStockState s) => switch (s.kind) {
+      StockStateKind.soldOut => Tone.bad,
+      StockStateKind.inStock => Tone.good,
+      _ => Tone.neutral,
+    };
+
 class GMProductSalesScreen extends StatefulWidget {
   const GMProductSalesScreen({super.key});
   @override
@@ -36,6 +48,9 @@ class _GMProductSalesScreenState extends State<GMProductSalesScreen> {
   SalesScope _scope = kSalesScopes.first;
   SalesMeasure _measure = SalesMeasure.amount;
   late Future<List<SoldLine>> _future;
+  final _stock = ValueNotifier<StockToday>(StockToday.reading);
+  int _stockReads = 0;
+  final _search = TextEditingController();
 
   @override
   void initState() {
@@ -44,6 +59,14 @@ class _GMProductSalesScreenState extends State<GMProductSalesScreen> {
     _maxYm = now.year * 12 + now.month - 1;
     _ym = _maxYm;
     _future = _load();
+    _readStock();
+  }
+
+  @override
+  void dispose() {
+    _stock.dispose();
+    _search.dispose();
+    super.dispose();
   }
 
   int get _year => _ym ~/ 12;
@@ -59,6 +82,26 @@ class _GMProductSalesScreenState extends State<GMProductSalesScreen> {
   }
 
   Future<List<SoldLine>> _load() => Api.getSoldLines(_from, _to);
+
+  /// Best-effort, as on the dashboard: a read that fails leaves the stock off
+  /// the report, never an error over it.
+  Future<void> _readStock() async {
+    final n = ++_stockReads;
+    _stock.value = StockToday.reading;
+    StockToday got;
+    try {
+      got = StockToday.read(await Api.getMinimumStock());
+    } catch (_) {
+      got = StockToday.unreadable;
+    }
+    // A slow earlier read must not land over the one a refresh started.
+    if (mounted && n == _stockReads) _stock.value = got;
+  }
+
+  void _refresh() {
+    setState(() => _future = _load());
+    _readStock();
+  }
 
   void _shift(int by) => setState(() {
         _ym += by;
@@ -125,14 +168,15 @@ class _GMProductSalesScreenState extends State<GMProductSalesScreen> {
                 return const Center(child: CircularProgressIndicator());
               }
               if (snap.hasError) {
-                return ErrorState(
-                    error: snap.error,
-                    onRetry: () => setState(() => _future = _load()));
+                return ErrorState(error: snap.error, onRetry: _refresh);
               }
               final lines = linesInScope(snap.data!, _scope);
               return RefreshIndicator(
-                onRefresh: () async => setState(() => _future = _load()),
-                child: _overview(lines),
+                onRefresh: () async => _refresh(),
+                child: ValueListenableBuilder<StockToday>(
+                  valueListenable: _stock,
+                  builder: (context, stock, _) => _overview(lines, stock),
+                ),
               );
             },
           ),
@@ -141,8 +185,14 @@ class _GMProductSalesScreenState extends State<GMProductSalesScreen> {
     );
   }
 
-  Widget _overview(List<SoldLine> lines) {
+  Widget _overview(List<SoldLine> lines, StockToday stock) {
     final products = byProduct(lines, _measure);
+    final month = '${_months[_mi]} $_year';
+    final shown = [
+      for (final p in products)
+        if (soldProductMatches(_search.text, p.itemName, p.itemCode)) p
+    ];
+    final soldOut = stock.soldOut(products.map((p) => p.itemCode));
     final days = byDay(lines, _from, _to);
     final picks = bestAndSlowest(days, _measure);
     final dearest = mostExpensiveSale(lines);
@@ -234,11 +284,34 @@ class _GMProductSalesScreenState extends State<GMProductSalesScreen> {
           ]),
         ),
       ),
-      SectionTitle('Products (${products.length})'),
-      for (final p in products)
+      const SectionTitle('Products'),
+      Text(
+          '${productsSoldLine(products.length, month, soldOut)}'
+          '${products.isEmpty ? '' : ' Tap one to see its prices and who sold it.'}',
+          style: const TextStyle(color: kMuted)),
+      const SizedBox(height: 8),
+      TextField(
+        controller: _search,
+        decoration: const InputDecoration(
+            prefixIcon: Icon(Icons.search),
+            hintText: 'Search product or code',
+            border: OutlineInputBorder(),
+            isDense: true),
+        onChanged: (_) => setState(() {}),
+      ),
+      const SizedBox(height: 10),
+      if (shown.isEmpty)
+        EmptyState(
+            icon: products.isEmpty ? Icons.inventory_2_outlined : Icons.search_off,
+            text: products.isEmpty
+                ? 'Nothing sold in ${_scope.label}, $month.'
+                : 'No products match.'),
+      for (final p in shown)
         _ProductRow(
           name: p.itemName,
+          code: p.itemCode,
           value: _fmt(_of(p)),
+          stock: stock.of(p.itemCode),
           share: sum > 0 ? _of(p) / sum : 0,
           sub: '${pct(_of(p))} · ${p.orders} order${p.orders == 1 ? '' : 's'}'
               ' · ${p.reps} rep${p.reps == 1 ? '' : 's'}',
@@ -250,7 +323,8 @@ class _GMProductSalesScreenState extends State<GMProductSalesScreen> {
                       itemCode: p.itemCode,
                       itemName: p.itemName,
                       currency: _scope.currency,
-                      period: '${_months[_mi]} $_year · ${_scope.label}'))),
+                      period: '$month · ${_scope.label}',
+                      stock: _stock))),
         ),
     ]);
   }
@@ -292,13 +366,20 @@ class _Stat extends StatelessWidget {
 
 class _ProductRow extends StatelessWidget {
   final String name;
+  final String code;
   final String value;
+
+  /// Null when the stock could not be read. No pill then, where the
+  /// dashboard's column shows a bare dash: the report stands without it.
+  final ProductStockState? stock;
   final double share;
   final String sub;
   final VoidCallback onTap;
   const _ProductRow(
       {required this.name,
+      required this.code,
       required this.value,
+      required this.stock,
       required this.share,
       required this.sub,
       required this.onTap});
@@ -313,6 +394,13 @@ class _ProductRow extends StatelessWidget {
                 child: Text(name,
                     style: const TextStyle(fontWeight: FontWeight.w600))),
             Text(value, style: const TextStyle(fontWeight: FontWeight.bold)),
+          ]),
+          const SizedBox(height: 2),
+          Row(children: [
+            Expanded(
+                child: Text(code,
+                    style: const TextStyle(fontSize: 11.5, color: kMuted))),
+            if (stock case final s?) StatusPill(s.label, tone: _stockTone(s)),
           ]),
           const SizedBox(height: 6),
           ClipRRect(
@@ -329,20 +417,26 @@ class _ProductRow extends StatelessWidget {
       );
 }
 
-/// One product: its price range, each rep's share, and every line.
+/// One product: whether Hi-Tech still has it, its price range, each rep's
+/// share, and every line.
 class GMProductDetailScreen extends StatelessWidget {
   final List<SoldLine> lines;
   final String itemCode;
   final String itemName;
   final String currency;
   final String period;
+
+  /// The report's own read, so a product page opened before it lands still
+  /// fills in when it does.
+  final ValueListenable<StockToday> stock;
   const GMProductDetailScreen(
       {super.key,
       required this.lines,
       required this.itemCode,
       required this.itemName,
       required this.currency,
-      required this.period});
+      required this.period,
+      required this.stock});
 
   @override
   Widget build(BuildContext context) {
@@ -356,6 +450,27 @@ class GMProductDetailScreen extends StatelessWidget {
         Text('$itemCode · $period',
             style: const TextStyle(fontSize: 12, color: kMuted)),
         const SizedBox(height: 8),
+        ValueListenableBuilder<StockToday>(
+          valueListenable: stock,
+          builder: (context, today, _) {
+            final st = today.of(itemCode);
+            if (st == null) return const SizedBox.shrink();
+            return Panel(
+              color: st.kind == StockStateKind.soldOut
+                  ? Color.alphaBlend(
+                      toneColor(Tone.bad).withValues(alpha: 0.08), Colors.white)
+                  : null,
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              child: Row(children: [
+                StatusPill(st.label, tone: _stockTone(st)),
+                const SizedBox(width: 10),
+                Expanded(
+                    child: Text('${st.detail} at Hi-Tech today',
+                        style: const TextStyle(fontSize: 12.5))),
+              ]),
+            );
+          },
+        ),
         GridView.count(
           crossAxisCount: 2,
           shrinkWrap: true,

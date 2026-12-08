@@ -502,18 +502,31 @@ sales manager to SAP, or by the GM themselves (26 Sep 2026, `by_role`).
 A sales manager must **not** inherit either exemption — they are the one whose
 approval set the lock.
 
-### 7.6 Lead order approval — unchanged, restated
+### 7.6 Lead order approval — restated 3 Dec 2026
 
-Three steps, all required:
+Three steps, all required. `shared/fixtures/lead_conversion.json` pins what
+each one sends:
 
-1. Convert the Lead to a Customer.
-2. Raise a Sales Order from its lines, **already approved** — the manager making
-   this decision would make the same one on a Sales Order; sending it back to
-   their own queue asks them to approve it twice.
+1. Convert the Lead to a Customer — unless one exists already: first the
+   customer made from this same lead (`Customer.lead_name`), then one with the
+   lead's GSTIN. Mark the Lead `Converted`.
+2. Raise a Sales Order from its lines, **asking for approved** — the manager
+   making this decision would make the same one on a Sales Order; sending it
+   back to their own queue asks them to approve it twice. It carries the unit
+   (`custom_company`: the rep's, else the approver's; with neither, nothing is
+   converted), its company, every line's breakdown, and a delivery date not
+   before today. The server (`manna_sap_ready_on_approval`) saves it at
+   `Pending Approval` instead when SAP would refuse it — always, for a
+   customer this conversion has just made, until the office sets its Manna
+   Treads code. Read the saved status back: ask SAP to pick it up only when
+   it stayed approved, otherwise tell the manager it waits for approval.
 3. Write back: `{ "status": "Approved", "sales_order": "…", "approval_remarks": "…" }`
+   (the dashboard writes `Converted`; both read either as approved — see
+   `shared/DIVERGENCES.md`).
 
 Blocked until the lead has `custom_address` **and** `custom_sales_route`.
-Re-check live at the moment of approval.
+Re-check live at the moment of approval, and refuse a lead order already
+approved: a second approval raises a second Sales Order.
 
 **The GST number is optional since 3 Dec 2026** (the user). Unregistered
 shops have none and are invoiced B2C; requiring one stranded their orders.
@@ -890,3 +903,48 @@ look on a device only takes the baseline.
   Push to a closed phone exists since 2 Dec 2026 for a new order
   (`docs/PUSH_NOTIFICATIONS.md`: Firebase on the phone, the Cloudflare relay,
   `Manna Push Device`); nothing sends this news through it yet.
+
+## Correcting a rate at review: on the phone too (3 Dec 2026)
+
+The dashboard lets the sales manager and the GM correct a line's rate on the
+order they are deciding (`rateEditable`, `decideSalesOrder`): any line whose
+rate is not yet approved, and for the GM any line (§7.5), typed as the rate
+per kg (per can for solution) and saved with the decision. Since 3 Dec 2026
+the phone's order review does the same, on the user's instruction that both
+may correct any line's rate there, SAP-priced lines included
+(`lineRateEditable` and `applyRateEdits` in `lib/core/order_rules.dart`,
+pinned in `order_rules_test.dart`):
+
+- The unit rate is the rate per kg × weight ÷ qty for tread rubber, and the
+  rate itself for solution (per can); the amount is qty × unit rate.
+- Corrections are applied to the lines as stored when the decision is sent,
+  and only to lines the deciding role may still change.
+- Only an approval stamps `custom_rate_approved = 1` on the lines. The GM's
+  approval back to the manager writes the corrected rates without the stamp;
+  a sales manager pushing an order the GM already approved goes at the GM's
+  figures, not their own.
+
+The rep's order form is unchanged: SAP's price stays locked for the rep.
+Nothing about who may approve what changed.
+
+
+## The GM's approval is the push to SAP (7 Dec 2026)
+
+The user, after SAL-ORD-2026-00195 was approved by the GM on 3 Dec and sat
+out of SAP until the Manager pushed it on 7 Dec: once the GM or the Manager
+has approved, the order goes to SAP whatever happens. This replaces "the GM
+approves, the sales manager pushes" (24 Sep) and the two-button choice of
+17 Nov above.
+
+- `orderActions` never offers `gmApprove` (`credit_commitment.json`,
+  `gm_approve` false everywhere); the GM's one approval is `gmPush`:
+  `PO Approved - Ready for SAP`, rates locked, the order sync asked for.
+- The dashboard's `decideOrder` takes a `gmApprove` as `gmPush`; the phone's
+  `gm_approve` outbox kind always pushes, with or without `push: true`, so a
+  write a phone kept before this goes to SAP too.
+- The Server Script `manna_sap_ready_on_approval` saves any step into
+  `Pending Final Approval` as `PO Approved - Ready for SAP`, locks the rates
+  and raises the order sync flag. That is what covers a build still offering
+  "Approve (back to the manager)".
+- An order already at `Pending Final Approval` is unchanged: the Manager's
+  Push to SAP, the GM's Push to SAP, or the GM's Withdraw.

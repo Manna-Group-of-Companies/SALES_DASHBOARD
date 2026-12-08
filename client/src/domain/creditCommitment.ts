@@ -40,7 +40,7 @@ export const COMMITMENT_TOO_SHORT = 'Say what, and by when.';
 export const CONDITION_REQUIRED = "Keep or edit the rep's commitment. It cannot be empty.";
 export const COMMENT_EMPTY = 'Write the comment first.';
 export const SALES_MANAGER_CANNOT_APPROVE = 'Needs GM credit approval. Send it to the GM.';
-export const GM_DOES_NOT_PUSH = 'The GM approves credit; the sales manager pushes to SAP.';
+export const GM_DOES_NOT_PUSH = 'The GM approves with Approve & Push to SAP.';
 
 /** Frappe reads an unset text field back as null, '' or the string 'null'. */
 function clean(v: string | null | undefined): string {
@@ -81,9 +81,16 @@ export function commitmentProblem(text: string | null | undefined): string | nul
 export interface OrderActions {
   /** Approve to SAP — the sales manager's push. The GM never has it. */
   approve: boolean;
-  /** The GM's approval of the credit, which sends the order back to the sales manager. */
+  /**
+   * The GM's approval that handed the order back to the sales manager. Never
+   * offered since 7 Dec 2026: an order approved that way sat out of SAP for
+   * four days (SAL-ORD-2026-00195).
+   */
   gmApprove: boolean;
-  /** The GM approves AND pushes to SAP in one step (17 Nov 2026, the user). */
+  /**
+   * The GM's approval: it pushes to SAP in the same step (17 Nov 2026), and
+   * since 7 Dec 2026 it is the GM's only approval.
+   */
   gmPush: boolean;
   /** Send to the general manager. */
   escalate: boolean;
@@ -119,8 +126,10 @@ const NONE: OrderActions = {
  *
  * The GM approves the credit on anything not yet decided — including an order
  * they trimmed back inside the limit, since it was escalated to them — and
- * never pushes to SAP. Until the sales manager pushes, the GM may still
- * withdraw their approval by rejecting.
+ * since 7 Dec 2026 that approval is the push to SAP (the user: once the GM or
+ * the Manager has approved, it goes to SAP). An order left at Pending Final
+ * Approval from before is the sales manager's or the GM's to push, and the GM
+ * may still withdraw it by rejecting.
  *
  * An unrecognised role is refused everything. The screen asks this, and so
  * does `Api.sales.decideOrder`, because this site has no Server Script behind
@@ -149,9 +158,9 @@ export function orderActions(
   const reject = s !== PO_STATUS.rejected;
 
   if (isGm) {
-    // Since 17 Nov 2026 the GM may also approve and push in one step - on
-    // anything not yet in SAP, including what they already approved.
-    return { ...NONE, gmApprove: !gmApproved, gmPush: true, reject, comment: true };
+    // The GM's approval is the push (7 Dec 2026) - on anything not yet in
+    // SAP, including what they approved before that and nobody pushed.
+    return { ...NONE, gmPush: true, reject, comment: true };
   }
 
   if (gmApproved) return { ...NONE, approve: true, comment: true };

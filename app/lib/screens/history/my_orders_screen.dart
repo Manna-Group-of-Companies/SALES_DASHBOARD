@@ -1,7 +1,11 @@
 
 import 'package:flutter/material.dart';
 
+import 'package:manna_field_sales/core/my_orders_rows.dart';
 import 'package:manna_field_sales/core/order_rules.dart';
+import 'package:manna_field_sales/screens/orders/unsent_orders_screen.dart';
+import 'package:manna_field_sales/services/offline_cache.dart';
+import 'package:manna_field_sales/services/pending_orders.dart';
 import 'package:manna_field_sales/screens/leads/lead_order_detail_screen.dart';
 import 'package:manna_field_sales/screens/orders/combined_order_screen.dart';
 import 'package:manna_field_sales/screens/orders/order_detail_screen.dart';
@@ -20,9 +24,51 @@ class MyOrdersScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     return HistoryList(
       title: 'My Orders',
-      loader: Api.getMyOrders,
+      // The phone's own unsent orders on top - see core/my_orders_rows.dart.
+      // Added here rather than in Api.getMyOrders, whose other readers (pick
+      // lists, the home tiles) want only what the server holds.
+      loader: () async {
+        final server = await Api.getMyOrders();
+        final drafts = await PendingOrders.all();
+        // Only a live read can be missing its lead orders; a copy served from
+        // the phone is the last full one.
+        final unread = Api.myLeadOrdersUnread &&
+            OfflineCache.ageLabel(CacheKeys.orders).isEmpty;
+        return withPhoneRows(server, drafts, leadOrdersUnread: unread);
+      },
       cacheKey: CacheKeys.orders,
-      tileBuilder: (ctx, r, _) {
+      tileBuilder: (ctx, r, reload) {
+        if (r['is_notice'] == true) {
+          return ListTile(
+            leading: const Icon(Icons.info_outline, color: Color(0xFFE65100)),
+            title: Text('${r['notice']}'),
+          );
+        }
+
+        if (r['is_unsent'] == true) {
+          final refused = r['refused'] == true;
+          final err = '${r['last_error'] ?? ''}'.trim();
+          return ListTile(
+            tileColor: const Color(0xFFFFF8E1),
+            leading: Icon(
+                r['is_lead'] == true ? Icons.emoji_objects : Icons.shopping_cart,
+                color: const Color(0xFFE65100)),
+            title: Text('${r['customer'] ?? ''}'),
+            subtitle: Text(
+                '${r['is_lead'] == true ? 'Lead order' : 'Order'} on this phone, '
+                'not sent yet  ·  saved ${r['transaction_date'] ?? ''}'
+                '\n${refused ? 'Not accepted - open to see why and send again' : 'Waiting to send'}'
+                '${err.isEmpty || err == 'null' ? '' : '\n$err'}'),
+            isThreeLine: true,
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () async {
+              await Navigator.of(ctx).push(MaterialPageRoute(
+                  builder: (_) => const UnsentOrdersScreen()));
+              reload();
+            },
+          );
+        }
+
         // A combined order arrives as one row standing for all of its orders.
         // Its members are not listed separately — see Api.getMyOrders — so the
         // same money is never counted twice down the screen.

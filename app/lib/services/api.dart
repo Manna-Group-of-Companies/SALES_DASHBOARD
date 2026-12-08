@@ -13,6 +13,7 @@ import 'package:manna_field_sales/core/constants.dart';
 import 'package:manna_field_sales/core/credit.dart';
 import 'package:manna_field_sales/core/credit_commitment.dart';
 import 'package:manna_field_sales/core/expenses.dart';
+import 'package:manna_field_sales/core/lead_conversion.dart';
 import 'package:manna_field_sales/core/lead_delete.dart';
 import 'package:manna_field_sales/core/order_rules.dart';
 import 'package:manna_field_sales/core/party_location.dart';
@@ -28,6 +29,13 @@ import 'package:manna_field_sales/core/credit_period_request.dart';
 import 'package:manna_field_sales/core/pick_list.dart';
 import 'package:manna_field_sales/core/product_sales.dart';
 import 'package:manna_field_sales/core/proximity.dart';
+import 'package:manna_field_sales/core/rep_customers.dart'
+    show
+        RepMonthOrder,
+        RepMonthTotals,
+        SapInvoice,
+        kSapInvoiceFields,
+        monthTotalsByRep;
 import 'package:manna_field_sales/core/sales_target.dart';
 import 'package:manna_field_sales/core/sap_order_state.dart';
 import 'package:manna_field_sales/core/server_clock.dart';
@@ -1053,84 +1061,75 @@ class Api {
   /// the invoice inevitable. Doing it here rather than at order-taking keeps
   /// unapproved prospects out of the customer master entirely.
   ///
-  /// GSTIN is the join key when there is one. Accounts will create the same
-  /// party in SAP by hand afterwards, and the eventual sync matches ERPNext to
-  /// SAP on the GST number — so two customers sharing one GSTIN would make that
-  /// match ambiguous. An existing customer with the same GSTIN is therefore
-  /// reused rather than duplicated, which also makes this safe to call twice.
+  /// The customer this same lead became already is reused first (3 Dec 2026),
+  /// found by the `lead_name` both apps write on it: a lead with two lead
+  /// orders and no GSTIN would otherwise become two customers, and an approval
+  /// tried again after its Sales Order was refused would make one more each
+  /// time.
+  ///
+  /// GSTIN is the join key after that, when there is one. Accounts will create
+  /// the same party in SAP by hand afterwards, and the eventual sync matches
+  /// ERPNext to SAP on the GST number — so two customers sharing one GSTIN
+  /// would make that match ambiguous. An existing customer with the same GSTIN
+  /// is therefore reused rather than duplicated.
   ///
   /// A lead with no GSTIN (allowed since 3 Dec 2026) skips that lookup: a
   /// filter on a blank GSTIN would hand back whichever unregistered customer
   /// came first and file this order under a stranger.
   ///
+  /// [lead] is the Lead when the caller has read and checked it already. What
+  /// a new customer carries is `customerFromLead`
+  /// (shared/fixtures/lead_conversion.json).
+  ///
   /// Returns the customer's name.
-  static Future<String> _convertLeadToCustomerNow(String leadName) async {
-    final lead = await getLeadDoc(leadName);
+  static Future<String> _convertLeadToCustomerNow(String leadName,
+      {Map<String, dynamic>? lead}) async {
+    final doc = lead ?? await _convertibleLead(leadName);
 
-    final missing = missingLeadDetails(lead);
-    if (missing.isNotEmpty) {
-      throw Exception(
-          'Lead is missing ${missing.join(', ')} — cannot convert.');
+    var existing = await _list('Customer',
+        fields: '["name"]',
+        filters: '[["lead_name","=","$leadName"]]',
+        limit: 1);
+    final gstin = leadGstin(doc['custom_gstin']);
+    if (existing.isEmpty && gstin.isNotEmpty) {
+      existing = await _list('Customer',
+          fields: '["name"]',
+          filters: '[["custom_gstin","=","$gstin"]]',
+          limit: 1);
     }
-
-    var gstin = '${lead['custom_gstin'] ?? ''}'.trim().toUpperCase();
-    if (gstin == 'NULL') gstin = '';
-    final existing = gstin.isEmpty
-        ? const <dynamic>[]
-        : await _list('Customer',
-            fields: '["name"]',
-            filters: '[["custom_gstin","=","$gstin"]]',
-            limit: 1);
     if (existing.isNotEmpty) {
       await _put('Lead', leadName, {'status': 'Converted'});
       return '${existing.first['name']}';
     }
 
-    final rep = '${lead['custom_sales_person'] ?? Session.I.salesPerson ?? ''}';
-    final body = <String, dynamic>{
-      'customer_name':
-          '${lead['company_name'] ?? ''}'.trim().isNotEmpty
-              ? '${lead['company_name']}'.trim()
-              : '${lead['lead_name']}'.trim(),
-      'customer_type': 'Company',
-      // Records where the customer came from, so the trail survives even
-      // though the Lead keeps existing.
-      'lead_name': leadName,
-      if (gstin.isNotEmpty) 'custom_gstin': gstin,
-      'custom_address': '${lead['custom_address'] ?? ''}',
-      'custom_sales_route': '${lead['custom_sales_route'] ?? ''}',
-      'custom_phone': '${lead['mobile_no'] ?? ''}',
-      // A Link field: the bare Sales Person name, or nothing. Writing the old
-      // "|Rep|" form would fail the link check outright.
-      if (rep.isNotEmpty) 'custom_assigned_reps': rep,
-      // The shop location the rep captured against the lead should not have to
-      // be captured again just because the record changed type.
-      'custom_latitude': lead['custom_latitude'],
-      'custom_longitude': lead['custom_longitude'],
-      'custom_verified_latitude': lead['custom_verified_latitude'],
-      'custom_verified_longitude': lead['custom_verified_longitude'],
-      'custom_location_status':
-          '${lead['custom_location_status'] ?? 'Not Captured'}',
-    };
-
-    final territory = '${lead['territory'] ?? ''}';
-    if (territory.isNotEmpty && territory != 'null') {
-      body['territory'] = territory;
-    }
     // customer_group is mandatory and the lead has none, so fall back to
     // whatever the site's first group is rather than failing the conversion.
+    String? group;
     try {
       final groups = await getCustomerGroups();
-      if (groups.isNotEmpty) body['customer_group'] = groups.first;
+      if (groups.isNotEmpty) group = groups.first;
     } catch (_) {}
 
-    final r = await Session.I.dio.post(_res('Customer'), data: body);
+    final r = await Session.I.dio.post(_res('Customer'),
+        data: customerFromLead(leadName, doc,
+            approverRep: Session.I.salesPerson, customerGroup: group));
     if (r.statusCode != 200 && r.statusCode != 201) {
       throw Exception(_frappeError(r));
     }
     final created = '${r.data['data']['name']}';
     await _put('Lead', leadName, {'status': 'Converted'});
     return created;
+  }
+
+  /// The lead, refused when an invoice could not be made out to it.
+  static Future<Map<String, dynamic>> _convertibleLead(String leadName) async {
+    final lead = await getLeadDoc(leadName);
+    final missing = missingLeadDetails(lead);
+    if (missing.isNotEmpty) {
+      throw Exception(
+          'Lead is missing ${missing.join(', ')} — cannot convert.');
+    }
+    return lead;
   }
 
   /// Approves a lead order: converts the lead, then raises the real Sales Order.
@@ -1141,13 +1140,21 @@ class Api {
   /// the order said Approved, and the factory never heard about it. Approval
   /// now produces the Sales Order that carries the work to the floor.
   ///
-  /// The sequence is deliberate. Convert first, because a Sales Order needs a
-  /// customer to belong to; raise the order second; mark the lead order
-  /// approved last, so its status is only ever set once there is something
-  /// real behind it. A failure part-way leaves the lead order pending and
-  /// re-approvable — which is recoverable, unlike an order marked approved with
-  /// nothing downstream.
-  static Future<String?> _approveLeadOrderNow(String name, bool approve) async {
+  /// The sequence is deliberate. Everything that can refuse is asked first,
+  /// the unit included (3 Dec 2026): an order with no unit never reaches SAP,
+  /// and refusing it once the customer was made would leave that customer
+  /// behind. Convert next, because a Sales Order needs a customer to belong
+  /// to; raise the order then; mark the lead order approved last, so its
+  /// status is only ever set once there is something real behind it. A
+  /// failure part-way leaves the lead order pending and re-approvable — which
+  /// is recoverable, unlike an order marked approved with nothing downstream —
+  /// and approving it again finds the customer the first attempt made.
+  ///
+  /// The Sales Order is asked for approved and may be held by the server (see
+  /// [_salesOrderFromLeadOrder]). What comes back is what the Manager is told:
+  /// the customer, the order, and whether it waits for approval and why.
+  static Future<Map<String, dynamic>?> _approveLeadOrderNow(
+      String name, bool approve) async {
     if (!approve) {
       await _put('Lead Order', name, {'status': 'Rejected'});
       return null;
@@ -1160,132 +1167,130 @@ class Api {
       throw Exception('This lead order is already approved. Refresh to see '
           'where it is now.');
     }
-    final leadName = '${doc['lead'] ?? ''}';
+    final leadName = '${doc['lead'] ?? ''}'.trim();
+    // Approving one with no lead used to mark it approved with nothing behind
+    // it; the dashboard could not approve it at all. Both refuse it now.
+    if (!_isSet(leadName)) {
+      throw Exception('Not approved - this lead order names no lead, so there '
+          'is no one to make a customer of. Nothing was made.');
+    }
+    final lead = await _convertibleLead(leadName);
 
-    String? customer;
-    if (leadName.isNotEmpty && leadName != 'null') {
-      customer = await _convertLeadToCustomerNow(leadName);
+    // The rep's unit, as on every order the rep raises; else the approver's
+    // own, which for a manager who is no Sales Person is their team's.
+    final rep = '${doc['sales_person'] ?? ''}'.trim();
+    Object? repUnit;
+    if (_isSet(rep)) {
+      final row = await _list('Sales Person',
+          fields: '["custom_company"]',
+          filters: '[["name","=","$rep"]]',
+          limit: 1);
+      if (row.isNotEmpty) repUnit = row.first['custom_company'];
+    }
+    final unit = leadOrderUnit(
+        repUnit, leadOrderUnit(Session.I.company, Session.I.managedTeamCompany));
+    if (unit == null) {
+      throw Exception('Not approved - this order could not reach SAP: neither '
+          'the rep nor you belong to a unit. Ask the office to set the '
+          "rep's unit, then approve again.");
     }
 
-    String? salesOrder;
-    if (customer != null) {
-      salesOrder = await _salesOrderFromLeadOrder(doc, customer);
+    // Asked before the customer exists, so a lead order with nothing to raise
+    // is refused while there is nothing to undo. Until 3 Dec 2026 the phone
+    // made the customer and marked the lead order approved with no order.
+    if (salesOrderFromLeadOrder(doc,
+            customer: '',
+            unit: unit,
+            approverRep: Session.I.salesPerson,
+            today: today(),
+            now: nowStamp()) ==
+        null) {
+      throw Exception('Not approved - no line on this lead order has both an '
+          'item and a quantity, so there is no order to raise. Nothing was '
+          'made.');
     }
+
+    final customer = await _convertLeadToCustomerNow(leadName, lead: lead);
+    final raised = await _salesOrderFromLeadOrder(doc, customer, unit);
+    final held = raised?.held ?? false;
 
     await _put('Lead Order', name, {
       'status': 'Approved',
-      if (salesOrder != null) 'sales_order': salesOrder,
-      if (customer != null)
-        'approval_remarks': 'Converted to customer $customer'
-            '${salesOrder != null ? ', raised as $salesOrder' : ''}',
+      'sales_order': ?raised?.name,
+      'approval_remarks': 'Converted to customer $customer'
+          '${raised == null ? '' : ', raised as ${raised.name}'}'
+          '${held ? ', which waits for approval' : ''}',
     });
-    return customer;
+    return {
+      'customer': customer,
+      'sales_order': raised?.name,
+      'held': held,
+      'held_message': raised?.heldMessage,
+    };
   }
 
-  /// Raises the Sales Order behind an approved lead order.
+  /// Raises the Sales Order behind an approved lead order, and reads back
+  /// whether the server let it stand approved.
   ///
-  /// Created already approved, because the manager approving the lead order is
-  /// the same decision they would make on a Sales Order — sending it back to
-  /// their own queue would ask them to approve the same order twice.
+  /// Asked for approved, because the manager approving the lead order is the
+  /// same decision they would make on a Sales Order — sending it back to their
+  /// own queue would ask them to approve the same order twice. The server has
+  /// the last word (manna_sap_ready_on_approval, 3 Dec 2026): an order PASS M
+  /// would refuse is saved at 'Pending Approval' instead, in the Manager's
+  /// queue where the sync does not look. For a customer this conversion has
+  /// just made that is every order, until the office creates them in SAP and
+  /// sets their Manna Treads code. So SAP is asked for the order only when it
+  /// stayed approved, and a held one comes back with the server's reason.
   ///
-  /// Two things a rep's order carries that this one cannot yet: the per-family
-  /// roll and belt breakdown, and minimum-stock bookings. `Lead Order Item`
-  /// holds only item_code, qty and rate, so there is nothing to map them from
-  /// and no reservation to move across. A lead order therefore always reads as
-  /// new production. Widening `Lead Order Item` to match `Sales Order Item` is
-  /// what closes that gap; until then this is honest about what it knows.
-  static Future<String?> _salesOrderFromLeadOrder(
-      Map<String, dynamic> leadOrder, String customer) async {
-    final rows = (leadOrder['items'] as List?) ?? const [];
-    final items = <Map<String, dynamic>>[];
-    for (final r in rows) {
-      if (r is! Map) continue;
-      final code = '${r['item_code'] ?? ''}'.trim();
-      final qty = (r['qty'] as num?)?.toDouble() ?? 0;
-      if (code.isEmpty || qty <= 0) continue;
-      // Everything the rep entered comes across. `Lead Order Item` now carries
-      // the same per-family breakdown as `Sales Order Item`, so a converted
-      // order reaches production knowing it is 12 rolls and 3 loose belts —
-      // not just a quantity of 12.75.
-      // A discount the manager gave on the lead order used to come across
-      // here, changing fields on the way — the lead's custom pair became the
-      // standard ERPNext pair — because dropping it would have invoiced the
-      // customer the full rate the discount had replaced. The discount feature
-      // was removed on 17 September 2026 and the rep's rate is already net, so
-      // there is one figure to carry and the standard fields are written flat.
-      items.add({
-        'item_code': code,
-        'qty': qty,
-        'rate': (r['rate'] as num?)?.toDouble() ?? 0,
-        'price_list_rate': (r['rate'] as num?)?.toDouble() ?? 0,
-        'discount_percentage': 0,
-        'discount_amount': 0,
-        'custom_product_category': r['custom_product_category'],
-        'custom_rolls': r['custom_rolls'],
-        'custom_loose_belts': r['custom_loose_belts'],
-        'custom_boxes': r['custom_boxes'],
-        'custom_cans': r['custom_cans'],
-        'custom_total_weight': r['custom_total_weight'],
-        'custom_rate_per_kg': r['custom_rate_per_kg'],
-        'custom_packing_note': r['custom_packing_note'],
-        'custom_fulfilment_mode': r['custom_fulfilment_mode'],
-        if (r['custom_aged_batch'] != null)
-          'custom_aged_batch': r['custom_aged_batch'],
-        // The manager has just approved, so every line's price is final.
-        'custom_rate_approved': 1,
-      });
-    }
+  /// It carries what PASS M needs: the unit, and the per-family breakdown
+  /// `Lead Order Item` holds as `Sales Order Item` does, so the order reaches
+  /// production knowing it is 12 rolls and 3 loose belts, not a quantity of
+  /// 12.75 (`salesOrderFromLeadOrder`, shared/fixtures/lead_conversion.json).
+  /// Null when no line is left to raise.
+  static Future<({String name, bool held, String? heldMessage})?>
+      _salesOrderFromLeadOrder(
+          Map<String, dynamic> leadOrder, String customer, String unit) async {
+    final body = salesOrderFromLeadOrder(leadOrder,
+        customer: customer,
+        unit: unit,
+        approverRep: Session.I.salesPerson,
+        // The live day, not today(): ERPNext dates the order the day it lands,
+        // and an approval kept with no signal and sent a day later would
+        // otherwise ask for delivery before it, and be refused after the
+        // customer was made.
+        today: ServerClock.I.liveNow().toIso8601String().substring(0, 10),
+        now: nowStamp());
     // An order with no usable lines would create an empty Sales Order that
     // production could do nothing with.
-    if (items.isEmpty) return null;
-
-    final company = await getCompany();
-    final unit = Session.I.company ?? Session.I.managedTeamCompany;
-    final delivery = '${leadOrder['delivery_date'] ?? ''}';
-    final body = <String, dynamic>{
-      'customer': customer,
-      'company': company,
-      'custom_sales_person': leadOrder['sales_person'] ?? Session.I.salesPerson,
-      if (unit != null && unit.isNotEmpty) 'custom_company': unit,
-      // Who pays the courier, as the rep agreed it on the lead order.
-      if (deliveryModeOf(leadOrder[kFieldDeliveryMode]) case final m?)
-        kFieldDeliveryMode: m,
-      if (transportModeOf(leadOrder[kFieldTransportMode]) case final m?)
-        kFieldTransportMode: m,
-      // The date the customer actually asked for, carried across rather than
-      // invented — the rep agreed it with them when the order was taken.
-      'delivery_date': delivery.length >= 10
-          ? delivery.substring(0, 10)
-          : serverNow()
-              .add(const Duration(days: 7))
-              .toIso8601String()
-              .substring(0, 10),
-      'custom_proforma_required': 1,
-      'custom_proforma_status': 'Ready',
-      // Straight to approved — see above.
-      'custom_po_status': 'PO Approved - Ready for SAP',
-      'custom_rate_approved': 1,
-      // The moment the order was raised against the lead, not the moment it was
-      // approved. This is what settles who ordered first when stock is short,
-      // so it has to be the rep's timestamp rather than the manager's.
-      'custom_order_placed_at':
-          '${leadOrder['custom_order_placed_at'] ?? leadOrder['creation'] ?? nowStamp()}'
-              .substring(0, 19),
-      'items': items,
-    };
+    if (body == null) return null;
 
     final r = await Session.I.dio.post(_res('Sales Order'), data: body);
     if (r.statusCode != 200 && r.statusCode != 201) {
       throw Exception(_frappeError(r));
     }
-    final created = '${r.data['data']['name']}';
-
-    // Created already approved, so it goes to SAP exactly as an approved order
-    // does — see approveSalesOrderPO.
+    final saved = _map(r.data is Map ? r.data['data'] : null);
+    final created = '${saved['name']}';
+    if (heldByServer(saved['custom_po_status'])) {
+      return (
+        name: created,
+        held: true,
+        heldMessage: _serverSaid(r) ?? kLeadOrderHeldFallback,
+      );
+    }
+    // Still approved, so it goes to SAP exactly as an approved order does —
+    // see approveSalesOrderPO.
     _askSapForApprovedOrder(created);
+    return (name: created, held: false, heldMessage: null);
+  }
 
-
-    return created;
+  /// The text of the `_server_messages` a write that went through came back
+  /// with, read as [_frappeError] reads them; null when it has none to read.
+  static String? _serverSaid(Response r) {
+    final d = r.data;
+    if (d is! Map || d['_server_messages'] == null) return null;
+    final said = _frappeError(r).trim();
+    // _frappeError's own last resort when the messages would not parse.
+    return said.isEmpty || said == 'HTTP ${r.statusCode}' ? null : said;
   }
 
   static Future<void> _approveLeadOrderPONow(String name, bool approve) => _put(
@@ -1422,7 +1427,12 @@ class Api {
     }
   }
 
-  static Future<void> _approveSalesOrderPONow(String name, bool approve) async {
+  /// [rateEdits]: the reviewer's rate corrections, per kg, keyed by line row
+  /// name (3 Dec 2026, as the dashboard's `decideSalesOrder`). Ignored when
+  /// the sales manager pushes an order the GM approved: that goes at the GM's
+  /// figures.
+  static Future<void> _approveSalesOrderPONow(String name, bool approve,
+      {Map<String, double> rateEdits = const {}}) async {
     final body = <String, dynamic>{
       'custom_po_status': approve ? 'PO Approved - Ready for SAP' : 'Rejected',
       'custom_rate_approved': approve ? 1 : 0,
@@ -1442,13 +1452,12 @@ class Api {
       try {
         final order = stored;
         final items = (order['items'] as List?) ?? [];
-        body['items'] = [
-          for (final raw in items)
-            {
-              ...(raw as Map).cast<String, dynamic>(),
-              'custom_rate_approved': 1,
-            }
-        ];
+        final atGmFigures =
+            '${stored['custom_po_status']}'.trim() == kPoFinalApproval &&
+                !Session.I.isGM;
+        body['items'] = applyRateEdits(
+            items, atGmFigures ? const {} : rateEdits,
+            isGm: Session.I.isGM, lock: true);
       } catch (_) {
         // Falling back to the order-level flag alone still locks the rates —
         // it just cannot distinguish a line added later. Better than refusing
@@ -1568,6 +1577,64 @@ class Api {
     final m = r.data is Map ? r.data['message'] : null;
     if (r.statusCode != 200 || m is! Map) throw Exception(_frappeError(r));
     return TargetMonth.fromJson(m);
+  }
+
+  // The dashboard's Team Targets columns and its rep drill-down, on the phone
+  // since 3 Dec 2026: the month's orders by rep, one rep's orders and
+  // customers, and SAP's own invoices. Reads only; lib/core/rep_customers.dart
+  // joins them, as client/src/api/salesTargets.ts and repCustomers.ts do.
+
+  /// Every rep's orders placed in [from]..[to] (`yyyy-MM-dd`), counted and
+  /// added up before GST. A cancelled or rejected order is not counted.
+  static Future<Map<String, RepMonthTotals>> getMonthOrdersByRep(
+          String from, String to) async =>
+      monthTotalsByRep(await _list('Sales Order',
+          fields: '["custom_sales_person","net_total"]',
+          filters: '[["transaction_date","between",${jsonEncode([from, to])}],'
+              '["docstatus","!=",2],["custom_po_status","!=","Rejected"]]'));
+
+  /// One rep's orders placed in [from]..[to], newest first, on the same
+  /// terms as [getMonthOrdersByRep] so the list and the drill-down agree.
+  static Future<List<RepMonthOrder>> getRepMonthOrders(
+      String rep, String from, String to) async {
+    final rows = await _list('Sales Order',
+        fields: '["name","customer","customer_name","transaction_date",'
+            '"net_total","custom_sap_invoice","custom_sap_sales_order",'
+            '"custom_mt_sales_order"]',
+        filters: '[["custom_sales_person","=",${jsonEncode(rep)}],'
+            '["transaction_date","between",${jsonEncode([from, to])}],'
+            '["docstatus","!=",2],["custom_po_status","!=","Rejected"]]',
+        orderBy: 'transaction_date desc');
+    return rows.map(RepMonthOrder.fromJson).toList();
+  }
+
+  /// The customers assigned to [reps] today, with what SAP says each owes.
+  /// Disabled ones included, as the dashboard reads them: a disabled
+  /// customer can still owe money.
+  static Future<List<Map<String, dynamic>>> getCustomersOfReps(
+          List<String> reps) =>
+      _listIn('Customer', kFieldCustomerOwner, reps,
+          fields: jsonEncode([
+            'name',
+            'customer_name',
+            kFieldCustomerOwner,
+            ...kOutstandingFields,
+          ]),
+          orderBy: 'customer_name asc');
+
+  /// SAP's invoices to [customers], with what was paid against each.
+  ///
+  /// Empty when `SAP Invoice` is not on the site yet, holds nothing, or this
+  /// login cannot read it; the screens then fall back to the invoiced order
+  /// lines from `manna_sales_targets` and show paid as not known.
+  static Future<List<SapInvoice>> getSapInvoices(List<String> customers) async {
+    try {
+      final rows = await _listIn('SAP Invoice', 'customer', customers,
+          fields: jsonEncode(kSapInvoiceFields), orderBy: 'posting_date desc');
+      return rows.map(SapInvoice.fromJson).toList();
+    } catch (_) {
+      return const [];
+    }
   }
 
   // -------- Item requests --------
@@ -1806,13 +1873,54 @@ class Api {
     } catch (_) {}
   }
 
-  /// The approval authority and the manager cap; the GM sets them on the
-  /// dashboard.
+  /// The approval authority and the manager cap. Everyone may read them, so a
+  /// manager knows their own figure; `can_edit` says whether this login may
+  /// change them (the GM only).
   static Future<Map<String, dynamic>> getExtensionSettings() async {
     final m = await _xt({'action': 'settings'});
     if (m is! Map) throw Exception('Could not read the approval authority.');
     return m.cast<String, dynamic>();
   }
+
+  /// The GM's change to the authority and the cap, on the phone since
+  /// 3 Dec 2026 (the dashboard's `saveExtensionSettings`). The server refuses
+  /// anyone but the GM and keeps every change in the settings' version
+  /// history. [authorities] are managers' own figures, by user; a manager
+  /// left out takes the default percentage.
+  static Future<void> _saveExtensionSettingsNow({
+    required double authorityPercent,
+    required int capCount,
+    required int capDays,
+    required Map<String, double> authorities,
+  }) async {
+    await _xt({
+      'action': 'settings',
+      'save': 1,
+      'manager_authority_percent': authorityPercent,
+      'manager_cap_count': capCount,
+      'manager_cap_days': capDays,
+      'authorities': jsonEncode([
+        for (final e in authorities.entries)
+          {'manager': e.key, 'max_amount': e.value}
+      ]),
+    });
+  }
+
+  static Future<void> saveExtensionSettings({
+    required double authorityPercent,
+    required int capCount,
+    required int capDays,
+    required Map<String, double> authorities,
+  }) =>
+      writeOrQueue(
+          kind: 'authority_settings',
+          label: 'Approval authority',
+          args: {
+            'percent': authorityPercent,
+            'cap_count': capCount,
+            'cap_days': capDays,
+            'authorities': authorities,
+          });
 
   /// Orders waiting for approval that take their customer past the credit limit.
   static Future<List<EligibleOrder>> getExtensionEligibleOrders() async {
@@ -2016,18 +2124,27 @@ class Api {
   // Escalation: the order takes the customer past their credit limit, so it
   // needs the General Manager before it can go to SAP. Checked against the
   // order as stored, like approval — see [_checkOrderDecision].
-  static Future<void> _escalateSalesOrderPOToGMNow(String name) async {
-    await _checkOrderDecision(await getOrder(name), 'escalate');
-    await _put(
-        'Sales Order', name, {'custom_po_status': 'Pending GM Approval'});
+  static Future<void> _escalateSalesOrderPOToGMNow(String name,
+      {Map<String, double> rateEdits = const {}}) async {
+    final stored = await getOrder(name);
+    await _checkOrderDecision(stored, 'escalate');
+    await _put('Sales Order', name, {
+      'custom_po_status': 'Pending GM Approval',
+      // The manager's corrections go with the escalation, so the GM decides
+      // on the figures the manager would have approved.
+      if (rateEdits.isNotEmpty)
+        'items': applyRateEdits((stored['items'] as List?) ?? const [],
+            rateEdits, isGm: Session.I.isGM),
+    });
   }
 
   /// The GM's approval of an escalated order, and the condition it makes.
   ///
-  /// **It does not push to SAP.** Asked for 24 Sep 2026: the order moves to
-  /// [kPoFinalApproval] ("Approved by GM") and back to the sales manager,
-  /// whose [approveSalesOrderPO] is the push. Nothing is locked and SAP is not
-  /// asked; the sync only takes `PO Approved - Ready for SAP`.
+  /// **It is the push to SAP** (7 Dec 2026, the user: once the GM or the
+  /// Manager has approved, the order goes to SAP whatever happens). Until
+  /// then a plain approval moved the order to [kPoFinalApproval] and back to
+  /// the sales manager, and SAL-ORD-2026-00195 sat there, out of SAP, from
+  /// 3 to 7 Dec.
   ///
   /// With the rep's commitment on the order the condition is required — the
   /// GM may reword it but not drop it — and that is refused here, before
@@ -2037,32 +2154,32 @@ class Api {
   /// approval the GM believes they gave, reversed because a condition would
   /// not save, is the worse failure. Returns whether it landed — null when
   /// there was none to write — so the screen can say so.
-  /// [push] (17 Nov 2026, the user): the GM approves AND pushes to SAP in
-  /// one step - the order goes to 'PO Approved - Ready for SAP', its rates
-  /// lock and SAP is asked for it, as the sales manager's push does -
-  /// instead of going back to the sales manager.
+  /// The order goes to 'PO Approved - Ready for SAP', its rates lock and SAP
+  /// is asked for it, as the sales manager's push does. [push] is ignored:
+  /// it was the choice between the two approvals, and phones still hold
+  /// 'gm_approve' writes kept without it, which must go to SAP too.
   static Future<bool?> _approveEscalatedOrderNow(
     String name, {
     String? condition,
     String? dueDateIso,
     bool push = false,
+    Map<String, double> rateEdits = const {},
   }) async {
     final stored = await getOrder(name);
-    await _checkOrderDecision(stored, push ? 'gm_push' : 'gm_approve');
+    await _checkOrderDecision(stored, 'gm_push');
     final problem = approvalConditionProblem(
         stored['custom_credit_commitment'], condition);
     if (problem != null) throw Exception(problem);
 
     await _put('Sales Order', name, {
-      'custom_po_status': push ? 'PO Approved - Ready for SAP' : kPoFinalApproval,
-      if (push) 'custom_rate_approved': 1,
-      if (push)
-        'items': [
-          // Whole lines, as the sales manager's push sends them: a row
-          // with only some fields would lose the rest.
-          for (final it in ((stored['items'] as List?) ?? const []).whereType<Map>())
-            {...it.cast<String, dynamic>(), 'custom_rate_approved': 1}
-        ],
+      'custom_po_status': 'PO Approved - Ready for SAP',
+      'custom_rate_approved': 1,
+      // Whole lines, as the sales manager's push sends them: a row with only
+      // some fields would lose the rest. The GM's rate corrections are
+      // written in, and the push locks the rates.
+      'items': applyRateEdits(
+          (stored['items'] as List?) ?? const [], rateEdits,
+          isGm: true, lock: true),
       // Whose approval the sales manager is acting on when they push.
       'custom_gm_approved_by': Session.I.salesPersonLabel ??
           Session.I.salesPerson ??
@@ -2070,7 +2187,7 @@ class Api {
       'custom_gm_approved_on': nowStamp(),
     });
     await OfflineCache.clear();
-    if (push) _askSapForApprovedOrder(name);
+    _askSapForApprovedOrder(name);
 
     final terms = (condition ?? '').trim();
     if (terms.isEmpty) return null;
@@ -2743,6 +2860,10 @@ class Api {
           orderBy: 'transaction_date desc',
           limit: 20);
 
+  /// True when the last live [getMyOrders] read the customer orders but not
+  /// the lead orders, so the list it returned is missing them.
+  static bool myLeadOrdersUnread = false;
+
   static Future<List<Map<String, dynamic>>> getMyOrders() => _cachedRows(
         CacheKeys.orders,
         () async {
@@ -2769,13 +2890,24 @@ class Api {
                 filters: _mineFilter('custom_sales_person'),
                 limit: 50),
             // A rep's own lead orders. Failing here must not cost them their
-            // customer orders, so it is caught rather than propagated.
+            // customer orders, so it is caught rather than propagated - but
+            // not silently: My Orders says the lead orders are missing
+            // (myLeadOrdersUnread). A dropped signal is rethrown, so the whole
+            // read falls back to the last full copy; swallowing it saved a
+            // copy with every lead order gone and the rep took them for lost
+            // (4 Dec 2026).
             _list('Lead Order',
                 fields:
                     '["name","lead","lead_name","order_date","delivery_date","total_amount","status","custom_order_placed_at","sales_person"]',
                 filters: _mineFilter('sales_person'),
-                limit: 50).catchError(
-                (_) => <Map<String, dynamic>>[]),
+                limit: 50).then((rows) {
+              myLeadOrdersUnread = false;
+              return rows;
+            }, onError: (Object e) {
+              if (isNetworkFailure(e)) throw e;
+              myLeadOrdersUnread = true;
+              return <Map<String, dynamic>>[];
+            }),
           ]);
 
           final rows = <Map<String, dynamic>>[...results[0]];
@@ -4787,8 +4919,9 @@ class Api {
         itemCode: '${a['item_code']}',
         mode: '${a['mode']}',
         isLead: a['is_lead'] == true),
-    'approve_sales_order': (a, _) =>
-        _approveSalesOrderPONow('${a['name']}', a['approve'] == true),
+    'approve_sales_order': (a, _) => _approveSalesOrderPONow(
+        '${a['name']}', a['approve'] == true,
+        rateEdits: _rateEditsOf(a['rate_edits'])),
     'approve_location': (a, _) => _approveLocationNow(
         '${a['name']}', a['approve'] == true, a['lat'], a['lng']),
     'lead_location': (a, i) async {
@@ -4818,11 +4951,22 @@ class Api {
         unit: '${a['unit']}'),
     'outstanding_limit': (a, _) =>
         _upsertOutstandingLimitNow('${a['rep']}', _dn(a['amount']) ?? 0),
-    'escalate_order': (a, _) => _escalateSalesOrderPOToGMNow('${a['name']}'),
+    'escalate_order': (a, _) => _escalateSalesOrderPOToGMNow('${a['name']}',
+        rateEdits: _rateEditsOf(a['rate_edits'])),
     'gm_approve': (a, _) => _approveEscalatedOrderNow('${a['name']}',
-        condition: _sn(a['condition']), dueDateIso: _sn(a['due']), push: a['push'] == true),
+        condition: _sn(a['condition']),
+        dueDateIso: _sn(a['due']),
+        push: a['push'] == true,
+        rateEdits: _rateEditsOf(a['rate_edits'])),
     'escalate_lead_order': (a, _) =>
         _escalateLeadOrderPOToGMNow('${a['name']}'),
+    'revoke_regularization': (a, _) =>
+        _revokeRegularizationNow('${a['name']}'),
+    'authority_settings': (a, _) => _saveExtensionSettingsNow(
+        authorityPercent: (a['percent'] as num).toDouble(),
+        capCount: (a['cap_count'] as num).toInt(),
+        capDays: (a['cap_days'] as num).toInt(),
+        authorities: _rateEditsOf(a['authorities'])),
     'create_customer': (a, _) => _createCustomerNow(
         name: '${a['name']}',
         group: '${a['group']}',
@@ -4993,12 +5137,24 @@ class Api {
   static Future<String> convertLeadToCustomer(String leadName) async =>
       '${(await writeOrQueue(kind: 'convert_lead', label: 'Lead $leadName made a customer', args: {'lead': leadName}, creates: true)).result}';
 
-  static Future<String?> approveLeadOrder(String name, bool approve) async =>
-      _sn((await writeOrQueue(
-              kind: 'approve_lead_order',
-              label: 'Lead order $name ${approve ? 'approved' : 'rejected'}',
-              args: {'name': name, 'approve': approve}))
-          .result);
+  /// Whether the order was held is the server's word, read back from the
+  /// Sales Order it saved. An approval kept on the phone was only rehearsed,
+  /// and a rehearsal cannot know what the server will hold, so it reads as
+  /// not held until it is sent.
+  static Future<LeadApproval> approveLeadOrder(String name, bool approve) async {
+    final r = await writeOrQueue(
+        kind: 'approve_lead_order',
+        label: 'Lead order $name ${approve ? 'approved' : 'rejected'}',
+        args: {'name': name, 'approve': approve});
+    final m = _map(r.result);
+    final held = r.sent && m['held'] == true;
+    return (
+      customer: _sn(m['customer']),
+      salesOrder: _sn(m['sales_order']),
+      held: held,
+      heldMessage: held ? _sn(m['held_message']) : null,
+    );
+  }
 
   static Future<void> approveLeadOrderPO(String name, bool approve) =>
       writeOrQueue(
@@ -5022,11 +5178,24 @@ class Api {
             'is_lead': isLead,
           });
 
-  static Future<void> approveSalesOrderPO(String name, bool approve) =>
+  static Future<void> approveSalesOrderPO(String name, bool approve,
+          {Map<String, double> rateEdits = const {}}) =>
       writeOrQueue(
           kind: 'approve_sales_order',
           label: 'Order $name ${approve ? 'approved' : 'rejected'}',
-          args: {'name': name, 'approve': approve});
+          args: {
+            'name': name,
+            'approve': approve,
+            if (approve && rateEdits.isNotEmpty) 'rate_edits': rateEdits,
+          });
+
+  /// A kept write's rate corrections, back from JSON.
+  static Map<String, double> _rateEditsOf(dynamic v) => v is Map
+      ? {
+          for (final e in v.entries)
+            if (e.value is num) '${e.key}': (e.value as num).toDouble()
+        }
+      : const {};
 
   static Future<void> approveLocation(
           String name, bool approve, dynamic lat, dynamic lng) =>
@@ -5096,21 +5265,34 @@ class Api {
           label: 'Outstanding limit for $rep',
           args: {'rep': rep, 'amount': amount});
 
-  static Future<void> escalateSalesOrderPOToGM(String name) => writeOrQueue(
-      kind: 'escalate_order',
-      label: 'Order $name sent to the GM',
-      args: {'name': name});
+  static Future<void> escalateSalesOrderPOToGM(String name,
+          {Map<String, double> rateEdits = const {}}) =>
+      writeOrQueue(
+          kind: 'escalate_order',
+          label: 'Order $name sent to the GM',
+          args: {
+            'name': name,
+            if (rateEdits.isNotEmpty) 'rate_edits': rateEdits,
+          });
 
   static Future<bool?> approveEscalatedOrder(
     String name, {
     String? condition,
     String? dueDateIso,
-    bool push = false,
+    // Kept for its callers; every GM approval is the push since 7 Dec 2026.
+    bool push = true,
+    Map<String, double> rateEdits = const {},
   }) async {
     final r = await writeOrQueue(
         kind: 'gm_approve',
-        label: push ? 'Order $name approved by the GM and pushed to SAP' : 'Order $name approved by the GM',
-        args: {'name': name, 'condition': condition, 'due': dueDateIso, if (push) 'push': true});
+        label: 'Order $name approved by the GM and pushed to SAP',
+        args: {
+          'name': name,
+          'condition': condition,
+          'due': dueDateIso,
+          'push': true,
+          if (rateEdits.isNotEmpty) 'rate_edits': rateEdits,
+        });
     final v = r.result;
     return v is bool ? v : null;
   }
@@ -6711,6 +6893,39 @@ class Api {
         '[["status","=","Pending Approval"],["approver_type","=","Sales Manager"],["team_manager","=","$team"]]',
         orderBy: 'attendance_date asc');
   }
+
+  /// Corrections already decided, newest first: the dashboard's Decided tab,
+  /// where a decision can be taken back (on the phone since 3 Dec 2026).
+  static Future<List<Map<String, dynamic>>> getDecidedRegularizations(
+      {required bool forHR}) {
+    final team = Session.I.managedTeam;
+    if (!forHR && (team == null || team.isEmpty)) return Future.value([]);
+    return _list('Attendance Regularization',
+        fields:
+            '["name","sales_person","attendance_date","requested_punch_in","requested_punch_out","reason","status","decided_by","decision_remarks","completion_status"]',
+        filters: forHR
+            ? '[["status","!=","Pending Approval"],["approver_type","=","HR"]]'
+            : '[["status","!=","Pending Approval"],["approver_type","=","Sales Manager"],["team_manager","=","$team"]]',
+        orderBy: 'attendance_date desc',
+        limit: 100);
+  }
+
+  /// Takes a correction back to pending, so it can be decided again. The
+  /// dashboard's `revokeRegularization`: `completion_status` is left alone,
+  /// because un-approving does not un-rewrite an attendance log already
+  /// changed, and clearing the flag would hide that the two disagree.
+  static Future<void> _revokeRegularizationNow(String name) =>
+      _put('Attendance Regularization', name, {
+        'status': 'Pending Approval',
+        'decided_by': '',
+        'decision_remarks':
+            'Decision revoked by ${Session.I.salesPersonLabel ?? Session.I.email}',
+      });
+
+  static Future<void> revokeRegularization(String name) => writeOrQueue(
+      kind: 'revoke_regularization',
+      label: 'Regularization decision revoked',
+      args: {'name': name});
 
   static Future<List<Map<String, dynamic>>> getPendingRegularizationsForHR() {
     return _list('Attendance Regularization',

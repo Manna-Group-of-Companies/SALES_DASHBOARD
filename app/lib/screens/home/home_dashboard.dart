@@ -5,8 +5,11 @@ import 'package:flutter/material.dart';
 import 'package:manna_field_sales/core/app_bus.dart';
 import 'package:manna_field_sales/core/attendance_rules.dart';
 import 'package:manna_field_sales/core/constants.dart';
+import 'package:manna_field_sales/core/credit_commitment.dart' show orderRoleOf;
 import 'package:manna_field_sales/core/gm_home.dart';
 import 'package:manna_field_sales/core/errors.dart';
+import 'package:manna_field_sales/core/item_request.dart'
+    show itemRequestsWaitingOn;
 import 'package:manna_field_sales/core/responsive.dart';
 import 'package:manna_field_sales/core/sales_target.dart';
 import 'package:manna_field_sales/core/server_clock.dart';
@@ -65,6 +68,7 @@ import 'package:manna_field_sales/screens/home/unsent_punches_screen.dart';
 import 'package:manna_field_sales/services/location_service.dart';
 import 'package:manna_field_sales/services/trip_tracker.dart';
 import 'package:manna_field_sales/widgets/home_tile.dart';
+import 'package:manna_field_sales/widgets/on_screen.dart';
 import 'package:manna_field_sales/widgets/trip_recording_indicator.dart';
 import 'package:manna_field_sales/widgets/sap_sent_news_card.dart';
 
@@ -106,7 +110,8 @@ class _HomeDashboardState extends State<HomeDashboard>
 
   /// Tries the punch queue once a minute while anything is waiting. Resume
   /// and refresh try too, but a rep who walks back into coverage with the app
-  /// open and the phone in their pocket triggers neither.
+  /// open and the phone in their pocket triggers neither. The same tick
+  /// re-reads the GM's Item Requests count, rather than a second timer.
   Timer? _punchTimer;
   static const Duration _punchRetry = Duration(minutes: 1);
 
@@ -131,6 +136,17 @@ class _HomeDashboardState extends State<HomeDashboard>
   /// ignore the one thing on this screen that means work is outstanding.
   int _unsent = 0;
 
+  /// The dashboard menu's counts beside Follow-up and Item Requests
+  /// (AppShell), on the GM's tiles of those names. Absent until read, and
+  /// null after a failed read: no badge, never an error.
+  final Map<GmEntry, int?> _menuCounts = {};
+
+  /// The latest read of each count. Reads overlap (a refresh, a return to
+  /// home, the minute's tick), and one that lands after a later one started
+  /// is dropped, as the dashboard drops a superseded read: a count read before
+  /// the GM closed an answer must not put it back on the badge.
+  final Map<GmEntry, int> _menuReads = {};
+
   void _requestRefresh() {
     if (!mounted || (_refreshTimer?.isActive ?? false)) return;
     final wait = _refreshGap - DateTime.now().difference(_lastRefresh);
@@ -153,6 +169,7 @@ class _HomeDashboardState extends State<HomeDashboard>
     });
     _loadAtt();
     _loadUnsent();
+    _loadMenuCounts();
     // Route points recorded without signal are pushed whenever the app is in
     // front of somebody, which in practice is the first moment after a rep
     // gets back into coverage. Waiting for the next five-minute fix would
@@ -179,6 +196,39 @@ class _HomeDashboardState extends State<HomeDashboard>
         _unsentItems = o;
       });
     }
+  }
+
+  /// Read with every refresh of home and every return to it, where the
+  /// dashboard reads them on every change of page. Only for a tile this login
+  /// has: a GM who manages a team reaches Item Requests behind the Manager
+  /// bar, which counts them itself.
+  void _loadMenuCounts() {
+    _loadMenuCount(GmEntry.followUp, countRepAnswers);
+    _loadItemRequestsWaiting();
+  }
+
+  /// Also every minute, from [_punchTimer]'s tick: the dashboard re-reads
+  /// this count every minute as well as on every change of page.
+  Future<void> _loadItemRequestsWaiting() => _loadMenuCount(
+      GmEntry.itemRequests,
+      () async => itemRequestsWaitingOn(
+          orderRoleOf(isGM: Session.I.isGM, isManager: Session.I.isManager),
+          await Api.getItemRequests()));
+
+  bool _hasGmTile(GmEntry tile) =>
+      gmHomeEntries(isGM: Session.I.isGM, isManager: Session.I.isManager)
+          .contains(tile);
+
+  Future<void> _loadMenuCount(
+      GmEntry tile, Future<int> Function() count) async {
+    if (!_hasGmTile(tile)) return;
+    final read = _menuReads[tile] = (_menuReads[tile] ?? 0) + 1;
+    int? n;
+    try {
+      n = await count();
+    } catch (_) {}
+    if (!mounted || read != _menuReads[tile] || n == _menuCounts[tile]) return;
+    setState(() => _menuCounts[tile] = n);
   }
 
   /// Sends whatever the phone is holding — punches, route points, orders and
@@ -213,6 +263,7 @@ class _HomeDashboardState extends State<HomeDashboard>
     _due = _loadDue();
     _loadAtt();
     _loadUnsent();
+    _loadMenuCounts();
     _offerUpdate();
     // A manager or the GM: ring this phone when a rep raises an order, and
     // open the order when that notification is tapped (services/push_service.dart).
@@ -220,6 +271,14 @@ class _HomeDashboardState extends State<HomeDashboard>
     PushService.setOpener(_openPushedOrder);
     unawaited(_syncPunches());
     _punchTimer = Timer.periodic(_punchRetry, (_) async {
+      // So a request raised while home sits open is counted. The tile is
+      // checked first: asking whether home is seen makes it rebuild each time
+      // a screen opens over it, which no other login needs.
+      if (mounted &&
+          _hasGmTile(GmEntry.itemRequests) &&
+          onScreen(context)) {
+        _loadItemRequestsWaiting();
+      }
       // Route points as well as punches: a rep who drives back into coverage
       // should not wait for the next five-minute fix to send the morning.
       // Counted afresh, not read off _unsentPunches: a visit punch queued on
@@ -852,9 +911,11 @@ class _HomeDashboardState extends State<HomeDashboard>
           GmEntry.escalated => _Tile(e.label, Icons.gavel,
               () => _go(const GMApprovalsScreen())),
           GmEntry.followUp => _Tile(e.label, Icons.checklist_rtl,
-              () => _go(const GMFollowUpScreen())),
+              () => _go(const GMFollowUpScreen()),
+              count: _menuCounts[e]),
           GmEntry.itemRequests => _Tile(e.label, Icons.add_box_outlined,
-              () => _go(const ItemRequestApprovalsScreen())),
+              () => _go(const ItemRequestApprovalsScreen()),
+              count: _menuCounts[e]),
           GmEntry.creditPeriods => _Tile(e.label, Icons.event_repeat,
               () => _go(const CreditPeriodRequestsScreen())),
           GmEntry.paymentCommitments => _Tile(e.label, Icons.add_card,
@@ -1159,8 +1220,11 @@ class _HomeDashboardState extends State<HomeDashboard>
               mainAxisSpacing: 12,
               crossAxisSpacing: 12,
               children: tiles
-                  .map((t) =>
-                      HomeTile(label: t.label, icon: t.icon, onTap: t.onTap))
+                  .map((t) => HomeTile(
+                      label: t.label,
+                      icon: t.icon,
+                      onTap: t.onTap,
+                      count: t.count))
                   .toList(),
             ),
           ],
@@ -1177,6 +1241,7 @@ class _HomeDashboardState extends State<HomeDashboard>
       // An order taken — or sent — while that screen was open changes whether
       // the Unsent tile belongs here at all.
       _loadUnsent();
+      _loadMenuCounts();
     });
   }
 }
@@ -1185,7 +1250,8 @@ class _Tile {
   final String label;
   final IconData icon;
   final VoidCallback onTap;
-  _Tile(this.label, this.icon, this.onTap);
+  final int? count;
+  _Tile(this.label, this.icon, this.onTap, {this.count});
 }
 
 // -------------------- CUSTOMERS --------------------

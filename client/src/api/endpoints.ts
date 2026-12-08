@@ -14,6 +14,8 @@
 export const DOCTYPE = {
   salesOrder: 'Sales Order',
   customer: 'Customer',
+  /** Mandatory on a Customer and absent on a Lead, so a converted lead takes the first leaf. */
+  customerGroup: 'Customer Group',
   item: 'Item',
   salesPerson: 'Sales Person',
   /** Attachments. The shop photo lives here, not on the party's own field. */
@@ -927,10 +929,10 @@ export const STOCK_RESERVATION_FIELD = {
 /**
  * `Lead Order` — read off the live doctype definition, not guessed.
  *
- * **There is no `sales_order` field.** The manager handoff's approval
- * write-back names one; it does not exist on this site, so the raised Sales
- * Order's id is recorded in `approval_remarks` instead and the gap is
- * reported rather than papered over.
+ * Every field here is also asked for by the lead order list. What else the
+ * conversion needs (delivery date, freight, placed-at) it reads off the whole
+ * document, by the names `shared/fixtures/lead_conversion.json` pins — see
+ * `domain/leadConversion.ts`.
  */
 export const LEAD_ORDER_FIELD = {
   lead: 'lead',
@@ -949,9 +951,27 @@ export const LEAD_ORDER_FIELD = {
   poNumber: 'po_number',
   poAttachment: 'po_attachment',
   approvalRemarks: 'approval_remarks',
+  /**
+   * The Sales Order the approval raised. This was long believed absent here,
+   * so the dashboard left the link in `approval_remarks` alone; the live
+   * doctype has it (LO-00011 carries SAL-ORD-2026-00165), and since 3 Dec 2026
+   * both are written.
+   */
+  salesOrder: 'sales_order',
+  /**
+   * Set means signed off, as the phone's `orderSignedOff` reads it. Taken
+   * from the phone's lead order lists, which ask for it, rather than off the
+   * doctype like the rest.
+   */
+  ratesApproved: 'custom_rate_approved',
 } as const;
 
-/** `Lead Order Item` — item, qty, rate, amount and nothing else. */
+/**
+ * `Lead Order Item` — the fields the review screen shows. Each row also
+ * carries the Sales Order Item breakdown (`custom_rolls`,
+ * `custom_total_weight`, …), which the conversion reads off the whole
+ * document rather than through here.
+ */
 export const LEAD_ORDER_ITEM_FIELD = {
   itemCode: 'item_code',
   itemName: 'item_name',

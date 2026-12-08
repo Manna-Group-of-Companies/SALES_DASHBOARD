@@ -1,24 +1,24 @@
 {
-  "about": "The rep's commitment on an order that takes a customer past their credit limit, and who may decide such an order. The rep writes what the customer has committed to when raising the order; the sales manager reads it and can only send the order on to the GM; the sales manager and the GM may comment on it; the GM approves the credit, which turns the commitment into the rep's credit condition (see credit_condition.json) and sends the order BACK to the sales manager; only the sales manager pushes it to SAP. Both apps implement this file - app/lib/core/credit_commitment.dart and client/src/domain/creditCommitment.ts - and both test suites read it.",
+  "about": "The rep's commitment on an order that takes a customer past their credit limit, and who may decide such an order. The rep writes what the customer has committed to when raising the order; the sales manager reads it and can only send the order on to the GM; the sales manager and the GM may comment on it; the GM approves the credit, which turns the commitment into the rep's credit condition (see credit_condition.json) and - since 7 Dec 2026 - sends the order to SAP in the same step. Both apps implement this file - app/lib/core/credit_commitment.dart and client/src/domain/creditCommitment.ts - and both test suites read it.",
   "why": "Asked for 24 September 2026. Before it, an over-limit order reached the GM with nothing but a number: the reason the rep thought it was worth taking lived in a phone call, and the condition the GM attached was the GM's guess at what the customer had offered. The commitment is the customer's promise, written by the person who heard it, at the moment it was made.",
   "fields": {
     "commitment": "Sales Order.custom_credit_commitment",
     "commitment_due": "Sales Order.custom_credit_commitment_due",
     "comments": "Manna Credit Comment (sales_order, customer, author, author_role, posted_on, comment)",
     "note": "Created on the live site 24 Sep 2026. The due date is optional; the commitment is required whenever the order escalates.",
-    "status_after_gm": "Sales Order.custom_po_status = 'Pending Final Approval' - an option the Select already carried and nothing used. Shown as 'Approved by GM'. The SAP sync only takes 'PO Approved - Ready for SAP', so a GM approval cannot reach SAP by any path.",
+    "status_after_gm": "Sales Order.custom_po_status = 'Pending Final Approval' - an option the Select already carried and nothing used. Shown as 'Approved by GM'. The SAP sync only takes 'PO Approved - Ready for SAP'. Since 7 Dec 2026 nothing writes it: the GM's approval is saved as 'PO Approved - Ready for SAP', and the Server Script manna_sap_ready_on_approval turns a step into this status from an old build into that. Orders left at it from before are the sales manager's (or the GM's) to push.",
     "gm_approved": "Sales Order.custom_gm_approved_by (Data) and custom_gm_approved_on (Datetime), created 24 Sep 2026, so the sales manager sees whose approval they are acting on."
   },
   "rules": {
     "when_required": "Exactly when the order will escalate to the GM: the customer's outstanding plus this order goes past a credit limit that is set. The same test as credit.json's 'escalates', so an order can never reach the GM without one - and a customer with no limit, or a lead, is never asked.",
     "min_length": 10,
-    "sales_manager": "Reads the commitment and may comment. Since 17 Nov 2026 an order needing a credit decision follows payment_commitment.json: within the Manager's approval authority the Manager approves it WITH a 10-day payment commitment (the server's route, passed here as overLimit=false); beyond it, or for a customer with a missed commitment not cleared, the only ways forward are Send to GM or Reject (overLimit=true). Once the order is with the GM, the sales manager may still comment but no longer decides. When the GM has approved it, the sales manager's one move is Push to SAP - at the rates the GM approved.",
-    "gm": "Reads the commitment and every comment, may edit the order, may comment, and approves or rejects. The GM's approval is a credit decision, NOT a push to SAP: it moves the order to 'Pending Final Approval' and back to the sales manager. Approving an order that carries a commitment always creates the credit condition - the GM may reword it and set the date, but may not drop it. Until the sales manager pushes, the GM may still reject it, which closes that condition.",
+    "sales_manager": "Reads the commitment and may comment. Since 17 Nov 2026 an order needing a credit decision follows payment_commitment.json: within the Manager's approval authority the Manager approves it WITH a 10-day payment commitment (the server's route, passed here as overLimit=false); beyond it, or for a customer with a missed commitment not cleared, the only ways forward are Send to GM or Reject (overLimit=true). Once the order is with the GM, the sales manager may still comment but no longer decides. An order still at 'Pending Final Approval' (approved by the GM before 7 Dec 2026) is the sales manager's to push to SAP - at the rates the GM approved.",
+    "gm": "Reads the commitment and every comment, may edit the order, may comment, and approves or rejects. Since 7 Dec 2026 the GM's approval is the push to SAP ('gm_push'): the order goes to 'PO Approved - Ready for SAP', its rates lock and the order sync is asked for. There is no approval that hands the order back to the sales manager ('gm_approve' is never offered). Approving an order that carries a commitment always creates the credit condition - the GM may reword it and set the date, but may not drop it. An order left at 'Pending Final Approval' from before may still be rejected by the GM, which closes that condition.",
     "rep": "Writes the commitment and nothing else here. The rep's later say is the answer on the condition, under credit_condition.json.",
     "after_approval": "Once the sales manager has pushed it to SAP the thread is closed. What happens next is the condition's life, not the order's.",
     "within_limit_by_decision": "If the order is back inside the limit by the time the sales manager decides it - SAP brought a payment in - they approve it as usual and no condition is made: there is nothing left to be conditional on, and a condition is the GM's to set.",
     "no_commitment": "An order that reaches the GM without one - escalated before this existed, or pushed over the limit after the rep sent it - keeps the old rule: the GM's condition is optional.",
-    "gm_never_pushes": "Asked for 24 Sep 2026: the GM approves, the sales manager pushes - 'approve' below means the sales manager's approve to SAP. 17 Nov 2026 (the user): the GM may also approve AND push to SAP in one step ('gm_push'), on anything not yet in SAP, including an order they already approved; their plain approval still hands it back to the sales manager.",
+    "gm_never_pushes": "Asked for 24 Sep 2026: the GM approves, the sales manager pushes - 'approve' below means the sales manager's approve to SAP. 17 Nov 2026 (the user): the GM may also approve AND push to SAP in one step ('gm_push'), on anything not yet in SAP, including an order they already approved; their plain approval still hands it back to the sales manager. 7 Dec 2026 (the user, after SAL-ORD-2026-00195 sat approved by the GM and out of SAP from 3 to 7 Dec): once the GM or the Manager has approved, the order goes to SAP whatever happens - the plain approval is gone, 'gm_approve' is false everywhere, and the GM's one approval is 'gm_push'.",
     "edited_after_gm": "Since 26 September 2026 nobody may change an order the GM has approved (order_locked_after_approval.json, 'by_role'): the sales manager pushes it as approved, or the GM withdraws by rejecting. Until then, changing the lines of a GM-approved order sent it back to the GM with the approval cleared. While an order is with the GM only the GM may change it, and it stays with them."
   },
   "required": [
@@ -107,7 +107,7 @@
     "condition_required": "Keep or edit the rep's commitment. It cannot be empty.",
     "comment_empty": "Write the comment first.",
     "sales_manager_cannot_approve": "Needs GM credit approval. Send it to the GM.",
-    "gm_does_not_push": "The GM approves credit; the sales manager pushes to SAP."
+    "gm_does_not_push": "The GM approves with Approve & Push to SAP."
   },
   "text": [
     {
@@ -173,22 +173,22 @@
       "expect": { "approve": true, "gm_approve": false, "gm_push": false, "escalate": false, "reject": false, "comment": true }
     },
     {
-      "why": "the GM decides what was escalated to them - by approving the credit, not by pushing to SAP",
+      "why": "the GM decides what was escalated to them - and their approval sends it to SAP (7 Dec 2026)",
       "role": "general_manager", "po_status": "Pending GM Approval", "over_limit": true,
-      "expect": { "approve": false, "gm_approve": true, "gm_push": true, "escalate": false, "reject": true, "comment": true }
+      "expect": { "approve": false, "gm_approve": false, "gm_push": true, "escalate": false, "reject": true, "comment": true }
     },
     {
       "why": "a GM who trims the order back inside the limit still decides it - it was escalated to them, and handing it back undecided would be a second trip for nothing",
       "role": "general_manager", "po_status": "Pending GM Approval", "over_limit": false,
-      "expect": { "approve": false, "gm_approve": true, "gm_push": true, "escalate": false, "reject": true, "comment": true }
+      "expect": { "approve": false, "gm_approve": false, "gm_push": true, "escalate": false, "reject": true, "comment": true }
     },
     {
-      "why": "the GM outranks the queue: an order not yet escalated is still theirs to approve - and still goes back to the sales manager to push",
+      "why": "the GM outranks the queue: an order not yet escalated is still theirs to approve, and their approval sends it to SAP",
       "role": "general_manager", "po_status": "Pending Approval", "over_limit": true,
-      "expect": { "approve": false, "gm_approve": true, "gm_push": true, "escalate": false, "reject": true, "comment": true }
+      "expect": { "approve": false, "gm_approve": false, "gm_push": true, "escalate": false, "reject": true, "comment": true }
     },
     {
-      "why": "approved by the GM, the order is back with the sales manager, whose one move is to push it to SAP - over the limit or not, the GM has decided the credit",
+      "why": "approved by the GM before 7 Dec 2026, the order is with the sales manager, whose one move is to push it to SAP - over the limit or not, the GM has decided the credit",
       "role": "sales_manager", "po_status": "Pending Final Approval", "over_limit": true,
       "expect": { "approve": true, "gm_approve": false, "gm_push": false, "escalate": false, "reject": false, "comment": true }
     },
@@ -198,7 +198,7 @@
       "expect": { "approve": true, "gm_approve": false, "gm_push": false, "escalate": false, "reject": false, "comment": true }
     },
     {
-      "why": "the GM has approved it and does not push it - but may still withdraw the approval by rejecting, until the sales manager has pushed",
+      "why": "approved by the GM before 7 Dec 2026 and never pushed: the GM may push it, or withdraw the approval by rejecting",
       "role": "general_manager", "po_status": "Pending Final Approval", "over_limit": true,
       "expect": { "approve": false, "gm_approve": false, "gm_push": true, "escalate": false, "reject": true, "comment": true }
     },
@@ -223,9 +223,9 @@
       "expect": { "approve": true, "gm_approve": false, "gm_push": false, "escalate": false, "reject": false, "comment": true }
     },
     {
-      "why": "the GM may take back their own rejection by approving - which again goes to the sales manager",
+      "why": "the GM may take back their own rejection by approving - which sends it to SAP",
       "role": "general_manager", "po_status": "Rejected", "over_limit": true,
-      "expect": { "approve": false, "gm_approve": true, "gm_push": true, "escalate": false, "reject": false, "comment": true }
+      "expect": { "approve": false, "gm_approve": false, "gm_push": true, "escalate": false, "reject": false, "comment": true }
     },
     {
       "why": "the rep's say is the commitment itself, not a vote on the order",

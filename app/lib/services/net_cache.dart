@@ -213,8 +213,20 @@ class NetCache {
     if (m != 'POST') return false;
     if (o.path.endsWith('_get_status')) return true;
     final d = o.data;
+    if (d is! Map) return false;
+    final action = d['action'];
     // 'terms': manna_credit_period_request's list of SAP payment terms (16 Nov 2026).
-    return d is Map && (d['action'] == 'list' || d['action'] == 'terms');
+    if (action == 'list' || action == 'terms') return true;
+    // Where an order goes (3 Dec 2026). Answered as a write inside a DryRun,
+    // it read as "not the GM's" whatever the order was: Send to GM was
+    // refused with no signal, and an Approve the GM's alone was let through.
+    if (o.path.endsWith('manna_payment_commitment')) return action == 'route';
+    // The approval authority (3 Dec 2026). Its save is the same action with
+    // `save` set, and stays a write.
+    if (o.path.endsWith('manna_credit_extension')) {
+      return action == 'settings' && d['save'] == null;
+    }
+    return false;
   }
 
   /// The key a request is kept under: its method, path, query and (for a

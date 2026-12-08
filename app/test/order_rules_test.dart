@@ -166,6 +166,65 @@ void main() {
     });
   });
 
+  group('Rate correction at review (rateEditable, 3 Dec 2026)', () {
+    Map<String, dynamic> tread({int approved = 0}) => {
+          'name': 'row1',
+          'qty': 2,
+          'custom_total_weight': 60,
+          'custom_rate_per_kg': 300,
+          'rate': 9000,
+          'amount': 18000,
+          'custom_product_category': 'Tread Rubber',
+          'custom_rate_approved': approved,
+        };
+
+    test('a corrected rate keeps qty x rate equal to kilos x rate per kg', () {
+      final out = applyRateEdits([tread()], {'row1': 290}, isGm: false);
+      expect(out.single['custom_rate_per_kg'], 290);
+      expect(out.single['rate'], 8700); // 290 x 60 kg / 2 rolls
+      expect(out.single['amount'], 17400);
+      expect(out.single['discount_percentage'], 0);
+    });
+
+    test('solution is priced per can, never per litre', () {
+      final can = {
+        'name': 'row2',
+        'qty': 6,
+        'custom_total_weight': 180,
+        'custom_rate_per_kg': 5430,
+        'custom_product_category': 'Vulcanizing Solution',
+      };
+      final out = applyRateEdits([can], {'row2': 5130}, isGm: false);
+      expect(out.single['rate'], 5130);
+      expect(out.single['amount'], 30780);
+      expect(lineAmountAtRate(can, 5130), 30780);
+    });
+
+    test('a sales manager cannot move a rate already approved; the GM can', () {
+      final locked = tread(approved: 1);
+      expect(
+          applyRateEdits([locked], {'row1': 250}, isGm: false)
+              .single['custom_rate_per_kg'],
+          300);
+      expect(
+          applyRateEdits([locked], {'row1': 250}, isGm: true)
+              .single['custom_rate_per_kg'],
+          250);
+    });
+
+    test('lines nobody edited go back exactly as they came', () {
+      final l = tread();
+      expect(applyRateEdits([l], const {}, isGm: false).single, l);
+    });
+
+    test('only the push locks the rates', () {
+      expect(applyRateEdits([tread()], const {}, isGm: true, lock: true)
+          .single['custom_rate_approved'], 1);
+      expect(applyRateEdits([tread()], {'row1': 280}, isGm: true)
+          .single['custom_rate_approved'], 0);
+    });
+  });
+
   group('Re-approval after an edit', () {
     // The bug this pins: the order-level rate flag was being read as "already
     // approved", so an order a rep edited came back to the manager with no

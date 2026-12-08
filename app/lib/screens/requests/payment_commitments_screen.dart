@@ -10,6 +10,7 @@ import 'package:flutter/material.dart';
 
 import 'package:manna_field_sales/core/errors.dart';
 import 'package:manna_field_sales/core/payment_commitment.dart';
+import 'package:manna_field_sales/screens/manager/manager_order_review_screen.dart';
 import 'package:manna_field_sales/services/api.dart';
 
 const _months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -50,7 +51,12 @@ class PaymentCommitmentsScreen extends StatefulWidget {
 class _PaymentCommitmentsScreenState extends State<PaymentCommitmentsScreen> {
   late Future<List<Map<String, dynamic>>> _future = Api.getPaymentCommitments();
   List<Map<String, dynamic>> _alerts = const [];
-  bool _openOnly = true;
+
+  /// 'pending', 'missed' or 'all' - the dashboard's three tabs. Missed was
+  /// web-only until 3 Dec 2026, and it is the one that sends a customer's
+  /// orders to the GM.
+  String _tab = 'pending';
+  String _query = '';
 
   @override
   void initState() {
@@ -138,7 +144,16 @@ class _PaymentCommitmentsScreenState extends State<PaymentCommitmentsScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Payment Commitments')),
+      appBar: AppBar(title: const Text('Payment Commitments'), actions: [
+        // Each manager's authority and the cap (the dashboard's Approval
+        // authority button): read by all, changed by the GM only.
+        IconButton(
+          tooltip: 'Approval authority',
+          icon: const Icon(Icons.admin_panel_settings_outlined),
+          onPressed: () => Navigator.push(context,
+              MaterialPageRoute(builder: (_) => const ApprovalAuthorityScreen())),
+        ),
+      ]),
       body: FutureBuilder<List<Map<String, dynamic>>>(
         future: _future,
         builder: (context, snap) {
@@ -146,23 +161,42 @@ class _PaymentCommitmentsScreenState extends State<PaymentCommitmentsScreen> {
           if (snap.hasError) {
             return Center(child: Padding(padding: const EdgeInsets.all(20), child: Text(humanError(snap.error), textAlign: TextAlign.center)));
           }
-          final all = snap.data!;
+          final q = _query.trim().toLowerCase();
+          final all = snap.data!
+              .where((r) =>
+                  q.isEmpty ||
+                  '${_s(r['customer_name'])} ${_s(r['customer'])} ${_s(r['sales_order'])}'
+                      .toLowerCase()
+                      .contains(q))
+              .toList();
           final open = all.where((r) => r['status'] == kPcRunning || r['status'] == kPcUnchecked).toList();
-          final shown = _openOnly ? open : all;
+          final missed = all.where((r) => r['status'] == kPcMissed).toList();
+          final shown = _tab == 'pending'
+              ? open
+              : _tab == 'missed'
+                  ? missed
+                  : all;
+          ChoiceChip chip(String key, String label) => ChoiceChip(
+              label: Text(label),
+              selected: _tab == key,
+              onSelected: (_) => setState(() => _tab = key));
           return RefreshIndicator(
             onRefresh: () async => _reload(),
             child: ListView(padding: const EdgeInsets.all(12), children: [
               _alertsCard(),
-              Row(children: [
-                ChoiceChip(
-                    label: Text('Payment pending (${open.length})'),
-                    selected: _openOnly,
-                    onSelected: (_) => setState(() => _openOnly = true)),
-                const SizedBox(width: 8),
-                ChoiceChip(
-                    label: Text('All (${all.length})'),
-                    selected: !_openOnly,
-                    onSelected: (_) => setState(() => _openOnly = false)),
+              TextField(
+                decoration: const InputDecoration(
+                    prefixIcon: Icon(Icons.search),
+                    hintText: 'Customer or order',
+                    isDense: true,
+                    border: OutlineInputBorder()),
+                onChanged: (v) => setState(() => _query = v),
+              ),
+              const SizedBox(height: 8),
+              Wrap(spacing: 8, runSpacing: 4, children: [
+                chip('pending', 'Payment pending (${open.length})'),
+                chip('missed', 'Missed (${missed.length})'),
+                chip('all', 'All (${all.length})'),
               ]),
               const SizedBox(height: 8),
               if (shown.isEmpty)
@@ -172,6 +206,264 @@ class _PaymentCommitmentsScreenState extends State<PaymentCommitmentsScreen> {
           );
         },
       ),
+    );
+  }
+}
+
+/// One customer's commitment record in a few lines, for the order review:
+/// given (by whom), kept, missed, pending, and whether a missed one still
+/// sends their orders to the GM. Taps through to the full history. Shows
+/// nothing for a customer who never had one, and nothing if it cannot load.
+class CommitmentRecordCard extends StatelessWidget {
+  final String customer;
+  const CommitmentRecordCard({super.key, required this.customer});
+
+  @override
+  Widget build(BuildContext context) {
+    return FutureBuilder<Map<String, dynamic>>(
+      future: Api.getCommitmentHistory(customer),
+      builder: (context, snap) {
+        final h = snap.data;
+        if (h == null) return const SizedBox.shrink();
+        final given = (h['commitments_given'] as num?) ?? 0;
+        final locked = h['gm_lock'] == true;
+        if (given == 0 && !locked) return const SizedBox.shrink();
+        final rows = ((h['rows'] as List?) ?? const []).whereType<Map>().toList();
+        // The latest by date, whatever order the server sent them in.
+        final last = rows.isEmpty
+            ? null
+            : rows.reduce((a, b) => _s(b['approved_on']).compareTo(_s(a['approved_on'])) > 0 ? b : a);
+        return Card(
+          color: locked ? Colors.red.shade50 : const Color(0xFFF5F5F5),
+          elevation: 0,
+          margin: EdgeInsets.zero,
+          child: InkWell(
+            borderRadius: BorderRadius.circular(12),
+            onTap: () => Navigator.push(context,
+                MaterialPageRoute(builder: (_) => CommitmentHistoryScreen(customer: customer))),
+            child: Padding(
+              padding: const EdgeInsets.all(12),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Row(children: [
+                  const Expanded(
+                      child: Text('Payment commitments', style: TextStyle(fontWeight: FontWeight.bold))),
+                  const Icon(Icons.chevron_right, size: 18, color: Colors.black45),
+                ]),
+                const SizedBox(height: 4),
+                Text(
+                    '$given given (${h['by_manager']} Manager, ${h['by_gm']} GM) · '
+                    'kept ${h['kept']} · missed ${h['missed']} · pending ${h['running']}',
+                    style: const TextStyle(fontSize: 12.5)),
+                if (last != null)
+                  Text(
+                      'Last: ${_date(last['approved_on'])}, ${last['days']} days, '
+                      '${_status(last).$1.toLowerCase()}',
+                      style: const TextStyle(fontSize: 12, color: Colors.black54)),
+                if (locked)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 4),
+                    child: Text('A missed commitment is not cleared: orders go to the GM.',
+                        style: TextStyle(fontSize: 12.5, color: Colors.red.shade800)),
+                  ),
+              ]),
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
+/// Each manager's approval authority and the manager cap (the dashboard's
+/// ApprovalAuthorityModal, on the phone since 3 Dec 2026). The authority is
+/// how far over the credit limit a manager may approve with a commitment; the
+/// cap how many commitments a manager may give one customer in the window.
+/// Everyone reads it, so a manager knows their own figure; only the GM may
+/// change it, which the server enforces.
+class ApprovalAuthorityScreen extends StatefulWidget {
+  const ApprovalAuthorityScreen({super.key});
+  @override
+  State<ApprovalAuthorityScreen> createState() => _ApprovalAuthorityScreenState();
+}
+
+class _ApprovalAuthorityScreenState extends State<ApprovalAuthorityScreen> {
+  Map<String, dynamic>? _v;
+  String? _error;
+  bool _busy = false;
+  final _def = TextEditingController();
+  final _capCount = TextEditingController();
+  final _capDays = TextEditingController();
+  final Map<String, TextEditingController> _own = {};
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  @override
+  void dispose() {
+    for (final c in [_def, _capCount, _capDays, ..._own.values]) {
+      c.dispose();
+    }
+    super.dispose();
+  }
+
+  static String _fig(Object? v) {
+    final n = v is num ? v : num.tryParse('${v ?? ''}');
+    if (n == null) return '';
+    return n == n.roundToDouble() ? '${n.round()}' : '$n';
+  }
+
+  Future<void> _load() async {
+    try {
+      final v = await Api.getExtensionSettings();
+      if (!mounted) return;
+      final own = <String, Object?>{
+        for (final a in ((v['authorities'] as List?) ?? const []).whereType<Map>())
+          '${a['manager']}': a['max_amount'],
+      };
+      setState(() {
+        _v = v;
+        _error = null;
+        _def.text = v['manager_authority_percent'] == null ? '10' : _fig(v['manager_authority_percent']);
+        _capCount.text = _fig(v['manager_cap_count']);
+        _capDays.text = _fig(v['manager_cap_days']);
+        for (final m in ((v['managers'] as List?) ?? const []).whereType<Map>()) {
+          final user = '${m['user']}';
+          (_own[user] ??= TextEditingController()).text = _fig(own[user]);
+        }
+      });
+    } catch (e) {
+      if (mounted) setState(() => _error = humanError(e));
+    }
+  }
+
+  Future<void> _save() async {
+    double? num(String t) => double.tryParse(t.replaceAll(',', '').trim());
+    final def = num(_def.text), count = num(_capCount.text), days = num(_capDays.text);
+    final own = <String, double>{};
+    var bad = def == null || count == null || days == null || def < 0 || count < 0;
+    for (final e in _own.entries) {
+      if (e.value.text.trim().isEmpty) continue;
+      final n = num(e.value.text);
+      if (n == null || n < 0) bad = true; else own[e.key] = n;
+    }
+    if (bad) return setState(() => _error = 'Enter figures of 0 or more.');
+    if (days! < 1) return setState(() => _error = 'The window must be at least one day.');
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      await Api.saveExtensionSettings(
+          authorityPercent: def!,
+          capCount: count!.floor(),
+          capDays: days.floor(),
+          authorities: own);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Saved.')));
+      await _load();
+    } catch (e) {
+      if (mounted) setState(() => _error = humanError(e));
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final v = _v;
+    return Scaffold(
+      appBar: AppBar(title: const Text('Approval authority')),
+      body: v == null
+          ? Center(
+              child: _error == null
+                  ? const CircularProgressIndicator()
+                  : Padding(padding: const EdgeInsets.all(20), child: Text(_error!, textAlign: TextAlign.center)))
+          : ListView(padding: const EdgeInsets.all(12), children: [
+              Builder(builder: (_) {
+                final edit = v['can_edit'] == true || v['can_edit'] == 1;
+                final managers = ((v['managers'] as List?) ?? const []).whereType<Map>().toList();
+                final pct = _fig(v['manager_authority_percent'] ?? 10);
+                final mine = v['my_authority'] == null
+                    ? ''
+                    : v['my_own_authority'] != null
+                        ? ' Your authority: ${_rs(v['my_own_authority'])}.'
+                        : ' Your authority: $pct% of the order.';
+                InputDecoration deco(String label, {String? hint}) => InputDecoration(
+                    labelText: label, hintText: hint, isDense: true, border: const OutlineInputBorder());
+                return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                  Text(
+                      'A manager approves extra credit up to their authority, with a payment commitment of at most '
+                      '${_fig(v['max_days'] ?? 10)} days, and at most ${_fig(v['manager_cap_count'])} for one customer '
+                      'in ${_fig(v['manager_cap_days'])} days. Anything past that goes to the GM.$mine',
+                      style: const TextStyle(fontSize: 12.5, color: Colors.black54)),
+                  if (_error != null)
+                    Padding(
+                        padding: const EdgeInsets.only(top: 10),
+                        child: Text(_error!, style: TextStyle(color: Colors.red.shade700))),
+                  const SizedBox(height: 14),
+                  TextField(
+                      controller: _def,
+                      enabled: edit && !_busy,
+                      keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                      decoration: deco('Every manager\'s authority, % of the order (0 = none)')),
+                  const SizedBox(height: 10),
+                  Row(children: [
+                    Expanded(
+                        child: TextField(
+                            controller: _capCount,
+                            enabled: edit && !_busy,
+                            keyboardType: TextInputType.number,
+                            decoration: deco('Commitments per customer'))),
+                    const SizedBox(width: 8),
+                    Expanded(
+                        child: TextField(
+                            controller: _capDays,
+                            enabled: edit && !_busy,
+                            keyboardType: TextInputType.number,
+                            decoration: deco('in this many days'))),
+                  ]),
+                  if (managers.isNotEmpty) ...[
+                    const SizedBox(height: 16),
+                    Text(edit ? 'Own authority, Rs (blank = the default)' : 'Authority',
+                        style: const TextStyle(fontWeight: FontWeight.bold)),
+                    const SizedBox(height: 6),
+                    for (final m in managers)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 8),
+                        child: Row(children: [
+                          Expanded(
+                            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                              Text(_s(m['name']).isEmpty ? _s(m['user']) : _s(m['name'])),
+                              Text(_s(m['team']), style: const TextStyle(fontSize: 12, color: Colors.black54)),
+                            ]),
+                          ),
+                          SizedBox(
+                            width: 140,
+                            child: edit
+                                ? TextField(
+                                    controller: _own[_s(m['user'])],
+                                    enabled: !_busy,
+                                    keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                                    decoration: deco('Rs', hint: 'default $pct%'))
+                                : Text(m['own'] != null ? _rs(m['own']) : '$pct% of the order',
+                                    textAlign: TextAlign.right),
+                          ),
+                        ]),
+                      ),
+                  ],
+                  if (edit) ...[
+                    const SizedBox(height: 8),
+                    FilledButton(
+                        onPressed: _busy ? null : _save,
+                        child: Padding(
+                            padding: const EdgeInsets.all(8), child: Text(_busy ? 'Saving…' : 'Save'))),
+                  ],
+                ]);
+              }),
+            ]),
     );
   }
 }
@@ -229,6 +521,16 @@ class CommitmentHistoryScreen extends StatelessWidget {
               Card(
                 elevation: 0,
                 child: ListTile(
+                  // The order the commitment was given on, as the dashboard's
+                  // row links to it: for an order the GM approved and nobody
+                  // pushed, that is where Push and Withdraw are.
+                  onTap: _s(r['sales_order']).isEmpty
+                      ? null
+                      : () => Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                              builder: (_) => ManagerOrderReviewScreen(
+                                  orderName: _s(r['sales_order'])))),
                   title: Text('${_s(r['sales_order'])} · ${_rs(r['order_amount'])}'),
                   subtitle: Text([
                     '${_s(r['approver_role']) == 'gm' ? 'GM' : 'Manager'} (${_s(r['approved_by'])}) on ${_date(r['approved_on'])}',

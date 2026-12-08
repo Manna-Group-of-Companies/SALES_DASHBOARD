@@ -151,8 +151,11 @@ String textOf(dynamic v) {
 
 /// Money in the team's currency: ₹ with Indian grouping, or AED with
 /// thousands. Whole units — nobody approves an order on its paise.
-String money(num v) {
-  final aed = Api.teamCurrency == 'AED';
+///
+/// [currency] overrides the team's, for a figure that belongs to another
+/// team: the GM's targets list holds every team, the UAE's in AED.
+String money(num v, {String? currency}) {
+  final aed = (currency ?? Api.teamCurrency) == 'AED';
   final neg = v < 0;
   var digits = v.abs().round().toString();
   if (digits.length > 3) {

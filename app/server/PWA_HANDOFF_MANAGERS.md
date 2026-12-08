@@ -233,14 +233,18 @@ A `Lead Order` is a separate custom doctype, with `Lead Order Item` children.
 
 ### 4.1 What approval actually does
 
-`Api.approveLeadOrder` (`lib/services/api.dart:661`) does **three** things in
-order. Replicate all three:
+`Api.approveLeadOrder` (`_approveLeadOrderNow` in `lib/services/api.dart`)
+does **three** things in order. Replicate all three — and since 3 Dec 2026
+what each one sends is pinned by `shared/fixtures/lead_conversion.json` and
+`DASHBOARD_ADDENDUM.md` §7.6, which win over this summary:
 
-1. **Converts the Lead to a Customer** (`convertLeadToCustomer`).
-2. **Raises a Sales Order** from the lead order's lines, against the new
-   customer — created **already approved**, because the manager approving the
+1. **Converts the Lead to a Customer**, or finds the one it already became.
+2. **Raises a Sales Order** from the lead order's lines, against that
+   customer — asked for **already approved**, because the manager approving the
    lead order is making the same decision they'd make on a Sales Order. Sending
-   it back to their own queue would ask them to approve it twice.
+   it back to their own queue would ask them to approve it twice. The server
+   holds it at `Pending Approval` when SAP would refuse it (a new customer has
+   no Manna Treads code yet); read the saved status back.
 3. **Writes back** to the Lead Order:
    ```json
    { "status": "Approved",
@@ -254,8 +258,9 @@ Rejecting is just `{ "status": "Rejected" }` — no conversion.
 
 A lead order **cannot be approved** until the lead has all of:
 
-- `custom_gstin` — you cannot invoice without it
-- `custom_address` — same
+- `custom_address` — you cannot invoice without it
+- ~~`custom_gstin`~~ — **optional since 3 Dec 2026**: unregistered shops are
+  invoiced B2C and have none
 - `custom_sales_route` — production is shown a route and nothing else
 
 `lib/core/order_rules.dart::missingLeadDetails`. The manager must be told
@@ -270,10 +275,12 @@ seconds. The paperwork is owed once there is an order worth invoicing.
 
 ### 4.3 Lead orders carry less than Sales Orders
 
-`Lead Order Item` holds only `item_code`, `qty`, `rate`. It has no roll/belt
-breakdown and no minimum-stock booking. So:
+`Lead Order Item` holds no minimum-stock booking. It did once hold only
+`item_code`, `qty`, `rate`; it carries the same per-family breakdown as
+`Sales Order Item` now (`custom_rolls`, `custom_total_weight`, …), and the
+conversion copies it across — the order sync to SAP refuses a line with no
+kilos.
 
-- A lead order always reads as **new production**.
 - `Lead Order Item.amount` is **not** derived by ERPNext. Send it explicitly, or
   fall back to `qty × rate`. Getting this wrong made lead order totals show as
   zero to the manager while looking correct to the rep.

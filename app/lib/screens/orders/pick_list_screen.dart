@@ -542,6 +542,20 @@ class PickListsScreen extends StatefulWidget {
 class _PickListsScreenState extends State<PickListsScreen> {
   late Future<List<PickList>> _future = Api.getPickLists();
 
+  /// 'all', 'waiting' (on the pick list) or 'picked': the dashboard's tabs
+  /// (3 Dec 2026).
+  String _show = 'all';
+
+  // A controller, not a string: the field is rebuilt after every reload and
+  // must still show what the list is being filtered by.
+  final _search = TextEditingController();
+
+  @override
+  void dispose() {
+    _search.dispose();
+    super.dispose();
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -560,7 +574,28 @@ class _PickListsScreenState extends State<PickListsScreen> {
               ),
             );
           }
-          final lists = snap.data!;
+          // Submitted only, as on the dashboard: a cancelled list picks nothing.
+          final lists = snap.data!.where((l) => l.isSubmitted).toList();
+          final q = _search.text.trim().toLowerCase();
+          final found = lists
+              .where(
+                (l) =>
+                    q.isEmpty ||
+                    [l.sapSalesOrder, l.salesPerson, l.customerName, for (final i in l.items) i.itemName]
+                        .join(' ')
+                        .toLowerCase()
+                        .contains(q),
+              )
+              .toList();
+          final waiting = found.where((l) => !l.isDelivered).toList();
+          final picked = found.where((l) => l.isDelivered).toList();
+          final shown = switch (_show) {
+            'waiting' => waiting,
+            'picked' => picked,
+            _ => found,
+          };
+          ChoiceChip chip(String tab, String label) =>
+              ChoiceChip(label: Text(label), selected: _show == tab, onSelected: (_) => setState(() => _show = tab));
           return RefreshIndicator(
             onRefresh: () async => setState(() => _future = Api.getPickLists()),
             child: lists.isEmpty
@@ -574,7 +609,35 @@ class _PickListsScreenState extends State<PickListsScreen> {
                   )
                 : ListView(
                     padding: const EdgeInsets.all(12),
-                    children: [for (final l in lists) PickListCard(list: l)],
+                    children: [
+                      TextField(
+                        controller: _search,
+                        decoration: const InputDecoration(
+                          prefixIcon: Icon(Icons.search),
+                          hintText: 'Order, customer, rep or product',
+                          isDense: true,
+                          border: OutlineInputBorder(),
+                        ),
+                        onChanged: (_) => setState(() {}),
+                      ),
+                      const SizedBox(height: 8),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 4,
+                        children: [
+                          chip('all', 'All (${found.length})'),
+                          chip('waiting', 'On pick list (${waiting.length})'),
+                          chip('picked', 'Picked (${picked.length})'),
+                        ],
+                      ),
+                      const SizedBox(height: 8),
+                      if (shown.isEmpty)
+                        const Padding(
+                          padding: EdgeInsets.all(32),
+                          child: Center(child: Text('No pick lists.')),
+                        ),
+                      for (final l in shown) PickListCard(list: l),
+                    ],
                   ),
           );
         },

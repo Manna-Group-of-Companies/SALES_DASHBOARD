@@ -6,17 +6,20 @@
  *
  * Three things differ and each is load-bearing:
  *
- *   - **"Cannot approve yet" sits above everything**, because a missing GST
- *     number, address or route is the one thing that will stop the approval,
- *     and the manager should meet it before they have read the lines and made
- *     up their mind.
+ *   - **"Cannot approve yet" sits above everything**, because a missing
+ *     address or route is the one thing that will stop the approval (a GST
+ *     number is optional since 3 Dec 2026), and the manager should meet it
+ *     before they have read the lines and made up their mind.
  *   - **No credit verdict, ever.** A lead has no trading history and no limit,
  *     so there is nothing to be within. A green "Within credit limit" against
  *     a party who has never been invoiced is a reassurance nobody earned, and
  *     reads as a check that passed rather than one that was never run. The
  *     order total alone, in neutral grey.
  *   - **Approving converts.** It creates the customer, raises the Sales Order
- *     already approved, and writes back — three writes, no transaction.
+ *     already approved, and writes back — separate writes, no transaction.
+ *     Since 3 Dec 2026 the server keeps an order SAP would not take waiting
+ *     for approval instead (a new customer has no Manna Treads code yet), and
+ *     the manager is told that, not that it went.
  */
 
 import { useCallback, useEffect, useState } from 'react';
@@ -25,6 +28,8 @@ import type { LeadOrder } from '@/domain/types';
 import { leadOrderApproved } from '@/domain/orderStatus';
 import { formatDate } from '@/domain/orderRules';
 import { Api, type LeadGaps } from '@/api/client';
+import { useAppSelector } from '@/store/hooks';
+import { selectUser } from '@/store/selectors';
 import { Alert, Badge, Button, Card, Empty } from '@/components/ui';
 import { money } from '@/components/common/format';
 import { RefreshButton } from '@/components/common/RefreshButton';
@@ -35,6 +40,7 @@ import './orders.css';
 
 export function LeadOrderPage() {
   const { leadOrderId = '' } = useParams();
+  const user = useAppSelector(selectUser);
 
   const [order, setOrder] = useState<LeadOrder | null>(null);
   const [gaps, setGaps] = useState<LeadGaps | null>(null);
@@ -42,7 +48,9 @@ export function LeadOrderPage() {
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [done, setDone] = useState<string | null>(null);
+  const [done, setDone] = useState<{ title: string; tone: 'ok' | 'warn'; note?: string } | null>(
+    null,
+  );
 
   const reload = useCallback(() => setTick((t) => t + 1), []);
 
@@ -89,11 +97,22 @@ export function LeadOrderPage() {
     try {
       // The gaps are re-checked live inside this call, against the lead as
       // stored — not against what this page loaded, which may be minutes old.
-      const r = await Api.sales.approveLeadOrder({ leadOrderId: order.id });
-      // When the site cannot store the link (`r.linkageStored` false) it is
-      // written into the manager remarks instead, which the approved banner
-      // below shows — so nothing extra needs saying here.
-      setDone(`Converted to customer ${r.customer} · Sales Order ${r.salesOrder} approved`);
+      // The approver's own rep and unit stand in where the lead order's have
+      // none; with no unit at all nothing is converted.
+      const r = await Api.sales.approveLeadOrder({
+        leadOrderId: order.id,
+        approverRep: user?.salesPerson,
+        approverUnit: user?.salesCompany,
+      });
+      // A held order is not on its way to SAP and will not be until it is
+      // approved again; "approved" would send the manager away from the one
+      // thing left to do.
+      const made = `Converted to customer ${r.customer} · Sales Order ${r.salesOrder}`;
+      setDone(
+        r.held
+          ? { tone: 'warn', title: `${made} waits for approval`, note: r.heldMessage }
+          : { tone: 'ok', title: `${made} approved` },
+      );
       reload();
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Could not approve this lead order.');
@@ -108,7 +127,7 @@ export function LeadOrderPage() {
     setError(null);
     try {
       await Api.sales.rejectLeadOrder(order.id);
-      setDone('Lead order rejected');
+      setDone({ tone: 'ok', title: 'Lead order rejected' });
       reload();
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Could not reject this lead order.');
@@ -151,7 +170,9 @@ export function LeadOrderPage() {
       )}
       {done && !error && (
         <div style={{ marginBottom: 14 }}>
-          <Alert tone="ok" title={done} />
+          <Alert tone={done.tone} title={done.title}>
+            {done.note}
+          </Alert>
         </div>
       )}
       {loading && !error && <Empty icon="◔" title="Loading lead order…" />}

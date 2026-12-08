@@ -24,6 +24,25 @@ String itemRequestLabel(String status) => switch (status) {
 /// Whether the accountant may answer it: only once the manager has approved.
 bool accountantAnswers(String status) => status == kItemRequestWithAccountant;
 
+/// How many requests wait on this login: the dashboard's count beside Item
+/// Requests (17 Nov 2026). The accounts staff: approved, not yet answered. A
+/// manager or the GM: waiting for their approval (the server's can_approve).
+/// Anyone else only reads the list. [role] is the dashboard's role name, as
+/// `orderRoleOf` gives it. The phone has no accounts staff; their case is
+/// kept so the two copies agree.
+int itemRequestsWaitingOn(String? role, Iterable<ItemRequest> rows) {
+  if (role == 'accounts_staff') {
+    return rows.where((r) => accountantAnswers(r.status)).length;
+  }
+  if (role == 'sales_manager' || role == 'general_manager') {
+    // By label: the dashboard reads a status it does not know as still with
+    // the manager, where this build keeps it as it came.
+    final withManager = itemRequestLabel(kItemRequestWithManager);
+    return rows.where((r) => r.canApprove && r.label == withManager).length;
+  }
+  return 0;
+}
+
 /// The product lines a rep picks from: the new names on management's price
 /// list (14 Nov 2026), each with the old quality in brackets so a rep who
 /// still thinks in the old names finds it (17 Nov 2026, the user: "Manna

@@ -19,6 +19,7 @@ import 'package:manna_field_sales/core/errors.dart';
 import 'package:manna_field_sales/core/follow_up.dart';
 import 'package:manna_field_sales/core/session.dart';
 import 'package:manna_field_sales/core/utils.dart' show serverNow;
+import 'package:manna_field_sales/screens/manager/manager_order_review_screen.dart';
 import 'package:manna_field_sales/screens/manager/manager_ui.dart';
 import 'package:manna_field_sales/services/api.dart';
 import 'package:manna_field_sales/core/order_track.dart';
@@ -441,6 +442,26 @@ class _GMFollowUpOrderScreenState extends State<GMFollowUpOrderScreen> {
                         Text('SAP ${textOf(order['custom_sap_sales_order'])}'),
                       if (textOf(order['custom_sap_invoice']).isNotEmpty)
                         Text('Invoice ${textOf(order['custom_sap_invoice'])}'),
+                      const SizedBox(height: 8),
+                      // The order itself: its lines, the credit picture, and
+                      // for one the GM approved and nobody has pushed, Push
+                      // to SAP and Withdraw (3 Dec 2026). The dashboard links
+                      // there from its follow-up; the phone had no way back.
+                      Align(
+                        alignment: Alignment.centerLeft,
+                        child: OutlinedButton.icon(
+                          icon: const Icon(Icons.receipt_long, size: 18),
+                          label: const Text('Open order'),
+                          onPressed: () async {
+                            await Navigator.push(
+                                context,
+                                MaterialPageRoute(
+                                    builder: (_) => ManagerOrderReviewScreen(
+                                        orderName: widget.salesOrder)));
+                            if (mounted) _reload();
+                          },
+                        ),
+                      ),
                     ]),
               ),
               if (order['_track'] is OrderTrack)

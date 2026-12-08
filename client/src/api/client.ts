@@ -102,7 +102,15 @@ import { packsText } from '@/domain/accountantView';
 import type { PlantLine, PlantOrder } from '@/domain/plantBoard';
 import { addDays, isoDate } from '@/domain/weeks';
 
-import { frappeNow, noteServerDate, serverNow } from '@/domain/serverClock';
+import { frappeNow, frappeToday, noteServerDate, serverNow } from '@/domain/serverClock';
+import {
+  customerFromLead,
+  gstin as leadGstin,
+  held as heldByServer,
+  heldMessage,
+  salesOrderFromLeadOrder,
+  unit as orderUnit,
+} from '@/domain/leadConversion';
 import { getOrderRoute } from './paymentCommitments';
 import {
   approvalConditionProblem,
@@ -139,6 +147,7 @@ import {
   escalationLockReason,
   isApproved,
   isSet as isLinkSet,
+  leadOrderApproved,
   rateEditable,
   statusAllowsEdit,
 } from '@/domain/orderStatus';
@@ -156,7 +165,6 @@ import {
   DISPATCH_FIELD,
   DISPATCH_ITEM_FIELD,
   DISPATCH_STATUS,
-  FULFILMENT_MODE,
   LEAD_ORDER_FIELD,
   LEAD_ORDER_ITEM_FIELD,
   COMBINED_ORDER_FIELD,
@@ -2978,11 +2986,12 @@ function toOrderLine(r: Record<string, unknown>): OrderLine {
 /**
  * What a decision is.
  *
- * `approve` is the sales manager's push to SAP. `gmApprove` is the GM's
- * approval of the credit, which sends the order back to the sales manager at
- * `Pending Final Approval` — the GM never pushes (credit_commitment.json).
+ * `approve` is the sales manager's push to SAP. `gmPush` is the GM's
+ * approval, which pushes to SAP in the same step (17 Nov 2026). `gmApprove`
+ * was the GM's approval that sent the order back to the sales manager at
+ * `Pending Final Approval`; since 7 Dec 2026 it is taken as `gmPush`
+ * (credit_commitment.json).
  */
-/** gmPush (17 Nov 2026): the GM approves and pushes to SAP in one step. */
 export type OrderDecision = 'approve' | 'gmApprove' | 'gmPush' | 'reject' | 'escalate';
 
 /**
@@ -3025,11 +3034,16 @@ async function decideSalesOrder(input: {
   const doc = await getDoc<Record<string, unknown>>(DOCTYPE.salesOrder, input.id);
   const items = Array.isArray(doc.items) ? (doc.items as Record<string, unknown>[]) : [];
 
-  // The GM's approve-and-push (17 Nov 2026) is both: the GM's approval
-  // (stamp, condition) and the push (status, rates locked, the order sync).
-  const gmPushing = input.decision === 'gmPush';
-  const approving = input.decision === 'approve' || gmPushing;
-  const gmApproving = input.decision === 'gmApprove' || gmPushing;
+  // The GM's approval is both: the approval (stamp, condition) and the push
+  // (status, rates locked, the order sync). Since 7 Dec 2026 there is no
+  // other - the user: once the GM or the Manager has approved, the order goes
+  // to SAP whatever happens - so a caller still asking for the plain
+  // `gmApprove`, which handed the order back to the sales manager and left
+  // SAL-ORD-2026-00195 out of SAP for four days, gets the push.
+  const decision: OrderDecision = input.decision === 'gmApprove' ? 'gmPush' : input.decision;
+  const gmPushing = decision === 'gmPush';
+  const approving = decision === 'approve' || gmPushing;
+  const gmApproving = gmPushing;
   const isGm = input.role === 'general_manager';
   const storedStatus = str(doc[SALES_ORDER_FIELD.poStatus]);
 
@@ -3068,9 +3082,9 @@ async function decideSalesOrder(input: {
     overLimit = route.route === 'gm';
   }
   const allowed = orderActions(input.role, storedStatus, overLimit);
-  if (!allowed[input.decision]) {
+  if (!allowed[decision]) {
     throw new Error(
-      input.decision === 'approve' && isGm
+      decision === 'approve' && isGm
         ? GM_DOES_NOT_PUSH
         : approving && overLimit
           ? SALES_MANAGER_CANNOT_APPROVE
@@ -3090,14 +3104,11 @@ async function decideSalesOrder(input: {
     if (problem) throw new Error(problem);
   }
 
-  const status =
-    input.decision === 'approve' || gmPushing
-      ? PO_STATUS.approved
-      : input.decision === 'gmApprove'
-        ? PO_STATUS.finalApproval
-        : input.decision === 'reject'
-          ? PO_STATUS.rejected
-          : PO_STATUS.pendingGm;
+  const status = approving
+    ? PO_STATUS.approved
+    : decision === 'reject'
+      ? PO_STATUS.rejected
+      : PO_STATUS.pendingGm;
 
   /*
    * Pushing an order the GM approved goes at the GM's figures. The sales
@@ -3193,8 +3204,7 @@ async function decideSalesOrder(input: {
    * The push is what puts an order in front of the factory, so it raises the
    * order flag itself. From 24 Sep 2026 there is no timed sweep: this request,
    * or somebody pressing Sync, is the only thing that pushes an approved order
-   * to SAP. The GM's approval does not raise it — the order is not approved
-   * until the sales manager pushes.
+   * to SAP. The GM's approval raises it too: since 7 Dec 2026 it is the push.
    *
    * Nothing here talks to SAP — Frappe Cloud has no route to that LAN. This
    * raises the same flag the header's Sync button raises, and the on-prem
@@ -3946,30 +3956,84 @@ async function checkLeadGaps(leadId: string): Promise<LeadGaps> {
 }
 
 /**
+ * `createDoc`, keeping what the server said while it saved. A Server Script's
+ * `msgprint` rides back on the insert as `_server_messages`, beside `data`,
+ * and `createDoc` hands back `data` alone.
+ */
+async function createDocWithMessages(
+  doctype: string,
+  body: Record<string, unknown>,
+): Promise<{ doc: Record<string, unknown>; serverMessages: unknown }> {
+  const { data } = await http.post<{ data: Record<string, unknown>; _server_messages?: unknown }>(
+    resourceUrl(doctype),
+    body,
+  );
+  return { doc: data.data, serverMessages: data._server_messages };
+}
+
+/**
  * Approve a lead order: convert the lead, raise the Sales Order, write back.
  *
- * The Sales Order is created **already approved**. The manager approving the
+ * The Sales Order asks to be **already approved**. The manager approving the
  * lead order is making exactly the decision they would make on a Sales Order,
  * and sending it back to their own queue would ask them to approve the same
- * order twice.
+ * order twice. Whether it stays approved is the server's to say since 3 Dec
+ * 2026: `manna_sap_ready_on_approval` saves at `Pending Approval` an order the
+ * order sync's PASS M would refuse — always, for a customer this conversion
+ * has just made, until the office gives it a Manna Treads code. So SAP is
+ * asked for the order only when it stayed approved, and otherwise the manager
+ * is told, in the server's words, that it waits. The bodies are
+ * `domain/leadConversion.ts`, pinned with the phone's by
+ * `shared/fixtures/lead_conversion.json`.
  *
- * A lead order carries no roll/belt breakdown and no bookings — `Lead Order
- * Item` holds only item, qty, rate and amount — so the Sales Order it raises
- * always reads as new production.
- *
- * **Not atomic, and cannot be.** With no server scripts these are three
- * separate writes. They are ordered so a failure leaves the least damage: the
- * customer exists before anything points at it, and the lead order is only
- * marked converted once the Sales Order is real. A partial run leaves an
- * unlinked Sales Order, which is visible and fixable; the reverse would leave
- * a lead order claiming an order that was never raised.
+ * **Not atomic, and cannot be.** These are separate writes. They are ordered
+ * so a failure leaves the least damage: everything that can refuse does so
+ * before anything is made; the customer exists before anything points at it,
+ * and is found again rather than made twice; the lead order is only marked
+ * converted once the Sales Order is real. A partial run leaves an unlinked
+ * Sales Order, which is visible and fixable; the reverse would leave a lead
+ * order claiming an order that was never raised.
  */
 async function approveLeadOrder(input: {
   leadOrderId: string;
-}): Promise<{ customer: string; salesOrder: string; linkageStored: boolean }> {
-  const lo = await getLeadOrder(input.leadOrderId);
+  /** The approving user's own Sales Person: the rep when the lead order names none. */
+  approverRep?: string;
+  /** The approving user's own unit: the order's when its rep has none on record. */
+  approverUnit?: string;
+}): Promise<{
+  customer: string;
+  salesOrder: string;
+  linkageStored: boolean;
+  /** Saved short of approved: it waits in the manager's queue, not for SAP. */
+  held: boolean;
+  /** Why it waits, when held. */
+  heldMessage?: string;
+}> {
+  // The whole document: its lines carry the per-family breakdown PASS M
+  // needs, which `toLeadOrder` leaves behind.
+  const lo = await getDoc<Record<string, unknown>>(DOCTYPE.leadOrder, input.leadOrderId);
 
-  const gaps = await checkLeadGaps(lo.lead);
+  // Asked of the stored order, as the phone's `orderSignedOff` asks it: a
+  // second approval raises a second Sales Order, and the screen that offered
+  // it may be stale or open somewhere else.
+  if (
+    leadOrderApproved(str(lo[LEAD_ORDER_FIELD.status])) ||
+    Number(lo[LEAD_ORDER_FIELD.ratesApproved]) === 1
+  ) {
+    throw new ApiError('This lead order is already approved. Refresh to see where it is now.', 409);
+  }
+  const leadId = str(lo[LEAD_ORDER_FIELD.lead]) ?? '';
+  // Said plainly, as the phone says it: reading a Lead by a blank name gives
+  // back nothing that tells the manager why.
+  if (!isLinkSet(leadId)) {
+    throw new ApiError(
+      'Not approved - this lead order names no lead, so there is no one to make a customer of. ' +
+        'Nothing was made.',
+      412,
+    );
+  }
+
+  const gaps = await checkLeadGaps(leadId);
   if (gaps.address || gaps.route) {
     const missing = [
       gaps.address ? 'address' : null,
@@ -3981,63 +4045,119 @@ async function approveLeadOrder(input: {
     );
   }
 
-  const lead = await getDoc<Record<string, unknown>>(DOCTYPE.lead, lo.lead);
-  const partyName = str(lead[LEAD_FIELD.leadName]) ?? lo.leadName;
+  /*
+   * The unit, before anything is made: an order with none is never PASS M's,
+   * and PASS A would send it straight to Hi-Tech. A rep with no Sales Person
+   * record has no unit; any other failure to read it refuses, rather than
+   * quietly booking the rep's order into the approver's unit.
+   */
+  const rep = str(lo[LEAD_ORDER_FIELD.rep]);
+  const namedRep = rep && isLinkSet(rep) ? rep : undefined;
+  let repUnit: string | undefined;
+  if (namedRep) {
+    try {
+      const person = await getDoc<Record<string, unknown>>(DOCTYPE.salesPerson, namedRep);
+      repUnit = str(person[SALES_PERSON_FIELD.unit]);
+    } catch (e) {
+      if (toApiError(e).status !== 404) throw e;
+    }
+  }
+  const unit = orderUnit(repUnit, input.approverUnit);
+  if (!unit) {
+    throw new ApiError(
+      `Not approved - this order could not reach SAP: neither ${namedRep ?? 'the rep'} nor ` +
+        "you belong to a unit. Nothing was made; ask the office to set the rep's unit, then " +
+        'approve again.',
+      412,
+    );
+  }
 
-  // 1. The customer.
-  const customer = await createDoc<Record<string, unknown>>(DOCTYPE.customer, {
-    customer_name: partyName,
-    customer_type: 'Company',
-    [SALES_CUSTOMER_FIELD.assignedRep]: lo.rep,
-    [SALES_CUSTOMER_FIELD.route]: str(lead[LEAD_FIELD.route]),
-    [SALES_CUSTOMER_FIELD.gstin]: str(lead[LEAD_FIELD.gstin]),
-    [SALES_CUSTOMER_FIELD.latitude]: Number(lead[LEAD_FIELD.latitude]) || undefined,
-    [SALES_CUSTOMER_FIELD.longitude]: Number(lead[LEAD_FIELD.longitude]) || undefined,
-    [SALES_CUSTOMER_FIELD.locationStatus]: str(lead[LEAD_FIELD.locationStatus]),
-  });
-  const customerId = String(customer.name);
-
-  // 2. The Sales Order, created already approved.
-  const so = await createDoc<Record<string, unknown>>(DOCTYPE.salesOrder, {
-    customer: customerId,
-    transaction_date: lo.orderDate,
-    delivery_date: lo.orderDate,
-    [SALES_ORDER_FIELD.rep]: lo.rep,
-    [SALES_ORDER_FIELD.poStatus]: PO_STATUS.approved,
-    [SALES_ORDER_FIELD.ratesApproved]: 1,
-    items: lo.lines.map((l) => ({
-      item_code: l.itemCode,
-      qty: l.qty,
-      rate: l.rate,
-      delivery_date: lo.orderDate,
-      // No breakdown exists on the lead side, so the line is new production.
-      [SALES_ORDER_ITEM_FIELD.fulfilmentMode]: FULFILMENT_MODE.newProduction,
-      [SALES_ORDER_ITEM_FIELD.rateApproved]: 1,
-    })),
-  });
-  const salesOrderId = String(so.name);
-
-  // Created already approved, so it goes to SAP exactly as an approved order
-  // does — see the same request in `decideOrder`. Without it, now that nothing
-  // syncs on a timer, this order would sit unseen until somebody pressed Sync.
-  void requestOrderSync().catch((e: unknown) => {
-    console.warn('Converted, but could not ask SAP to pick it up — press Sync.', e);
-  });
+  // Built before the customer exists, so an order with nothing to raise is
+  // refused while there is nothing to undo; the customer goes in once made.
+  const order = salesOrderFromLeadOrder(
+    lo,
+    '',
+    unit,
+    input.approverRep,
+    frappeToday(),
+    frappeNow(),
+  );
+  if (!order) {
+    throw new ApiError(
+      'Not approved - no line on this lead order has both an item and a quantity, so there ' +
+        'is no order to raise. Nothing was made.',
+      412,
+    );
+  }
 
   /*
-   * 3. Write back to the lead order.
-   *
-   * The handoff specifies a `sales_order` field here. **It does not exist on
-   * this site** — the live `Lead Order` doctype has no such field — so the
-   * linkage is recorded in `approval_remarks`, which does exist, and the
-   * caller is told the structured link could not be stored.
+   * 1. The customer: the one this lead already became, else one with its
+   * GSTIN, else a new one. Looked for first so a lead with two lead orders, or
+   * an approval retried after a failure, does not become two customers — and
+   * never by a blank GSTIN, which would match every unregistered shop.
    */
+  const lead = await getDoc<Record<string, unknown>>(DOCTYPE.lead, leadId);
+  const firstName = (rows: Record<string, unknown>[]) =>
+    rows.length ? String(rows[0].name) : undefined;
+  const findCustomer = (filters: Filter[]) =>
+    listDocs<Record<string, unknown>>(DOCTYPE.customer, {
+      fields: ['name'],
+      filters,
+      limit: 1,
+    }).then(firstName);
+  const tax = leadGstin(lead[LEAD_FIELD.gstin]);
+  // `lead_name` is the Customer's link back to its Lead, which both apps set.
+  let customerId = await findCustomer([['lead_name', '=', leadId]]);
+  if (!customerId && tax) customerId = await findCustomer([[SALES_CUSTOMER_FIELD.gstin, '=', tax]]);
+  if (!customerId) {
+    // Mandatory, and a lead has none: the site's first leaf. When the groups
+    // cannot be read the insert goes without, as the phone's does, and
+    // ERPNext names what is missing.
+    const group = await listDocs<Record<string, unknown>>(DOCTYPE.customerGroup, {
+      fields: ['name'],
+      filters: [['is_group', '=', 0]],
+      orderBy: 'name asc',
+      limit: 1,
+    }).then(firstName, () => undefined);
+    const created = await createDoc<Record<string, unknown>>(
+      DOCTYPE.customer,
+      customerFromLead(leadId, lead, input.approverRep, group),
+    );
+    customerId = String(created.name);
+  }
+  await updateDoc(DOCTYPE.lead, leadId, { [LEAD_FIELD.status]: 'Converted' });
+
+  // 2. The Sales Order, and what the server made of it.
+  const saved = await createDocWithMessages(DOCTYPE.salesOrder, { ...order, customer: customerId });
+  const salesOrderId = String(saved.doc.name);
+  const held = heldByServer(saved.doc[SALES_ORDER_FIELD.poStatus]);
+
+  // Left approved, so it goes to SAP exactly as an approved order does — see
+  // the same request in `decideOrder`. Without it, now that nothing syncs on a
+  // timer, this order would sit unseen until somebody pressed Sync. A held
+  // order is not approved, so there is nothing for SAP to take.
+  if (!held) {
+    void requestOrderSync().catch((e: unknown) => {
+      console.warn('Converted, but could not ask SAP to pick it up — press Sync.', e);
+    });
+  }
+
+  // 3. Write back to the lead order.
   await updateDoc(DOCTYPE.leadOrder, input.leadOrderId, {
     [LEAD_ORDER_FIELD.status]: LEAD_ORDER_STATUS.converted,
-    [LEAD_ORDER_FIELD.approvalRemarks]: `Converted to customer ${customerId}, raised as ${salesOrderId}`,
+    [LEAD_ORDER_FIELD.salesOrder]: salesOrderId,
+    [LEAD_ORDER_FIELD.approvalRemarks]:
+      `Converted to customer ${customerId}, raised as ${salesOrderId}` +
+      (held ? ', which waits for approval' : ''),
   });
 
-  return { customer: customerId, salesOrder: salesOrderId, linkageStored: false };
+  return {
+    customer: customerId,
+    salesOrder: salesOrderId,
+    linkageStored: true,
+    held,
+    ...(held ? { heldMessage: heldMessage(saved.serverMessages) } : {}),
+  };
 }
 
 /** Reject a lead order. No conversion, nothing else touched. */

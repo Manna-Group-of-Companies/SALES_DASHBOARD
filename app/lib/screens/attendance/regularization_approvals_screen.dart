@@ -27,10 +27,16 @@ class _RegularizationApprovalsScreenState
   /// read, so nothing claims a rep punched nothing when nobody checked.
   Map<String, Map<String, dynamic>>? _logs;
 
+  /// The dashboard's Decided tab (3 Dec 2026): what was already approved or
+  /// rejected, with Revoke, since a wrong decision moves a rep's pay.
+  bool _decided = false;
+
   Future<List<Map<String, dynamic>>> _load() async {
-    final list = await (widget.forHR
-        ? Api.getPendingRegularizationsForHR()
-        : Api.getPendingRegularizationsForManager());
+    final list = await (_decided
+        ? Api.getDecidedRegularizations(forHR: widget.forHR)
+        : widget.forHR
+            ? Api.getPendingRegularizationsForHR()
+            : Api.getPendingRegularizationsForManager());
     try {
       _logs = await Api.attendanceLogsFor(list);
     } catch (_) {
@@ -79,6 +85,40 @@ class _RegularizationApprovalsScreenState
     }
   }
 
+  Future<void> _revoke(Map<String, dynamic> reg) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Revoke this decision?'),
+        content: Text(
+            'It goes back to pending, to be decided again.'
+            '${'${reg['completion_status'] ?? ''}' == 'Completed' ? ' The attendance log was already changed; revoking does not change it back.' : ''}'),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Cancel')),
+          FilledButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('Revoke')),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    try {
+      await Api.revokeRegularization('${reg['name']}');
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('Decision revoked. Back to pending.')));
+      }
+      _reload();
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(humanError(e))));
+      }
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -86,7 +126,30 @@ class _RegularizationApprovalsScreenState
           title: const Text('Attendance Regularizations'),
           actions: [
             IconButton(icon: const Icon(Icons.refresh), onPressed: _reload)
-          ]),
+          ],
+          bottom: PreferredSize(
+            preferredSize: const Size.fromHeight(48),
+            child: Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+                ChoiceChip(
+                    label: const Text('Pending'),
+                    selected: !_decided,
+                    onSelected: (_) => setState(() {
+                          _decided = false;
+                          _future = _load();
+                        })),
+                const SizedBox(width: 8),
+                ChoiceChip(
+                    label: const Text('Decided'),
+                    selected: _decided,
+                    onSelected: (_) => setState(() {
+                          _decided = true;
+                          _future = _load();
+                        })),
+              ]),
+            ),
+          )),
       body: FutureBuilder<List<Map<String, dynamic>>>(
         future: _future,
         builder: (context, snap) {
@@ -98,7 +161,10 @@ class _RegularizationApprovalsScreenState
           }
           final items = snap.data ?? [];
           if (items.isEmpty) {
-            return const Center(child: Text('No pending regularizations 🎉'));
+            return Center(
+                child: Text(_decided
+                    ? 'Nothing decided yet.'
+                    : 'No pending regularizations 🎉'));
           }
           return ListView.builder(
             padding: const EdgeInsets.all(12),
@@ -129,6 +195,28 @@ class _RegularizationApprovalsScreenState
                                     fontSize: 12, color: Colors.black54)),
                           ),
                         const SizedBox(height: 10),
+                        if (_decided)
+                          Row(children: [
+                            Expanded(
+                              child: Text(
+                                  [
+                                    '${r['status']}',
+                                    if ('${r['decided_by'] ?? ''}'.isNotEmpty &&
+                                        '${r['decided_by']}' != 'null')
+                                      'by ${r['decided_by']}',
+                                  ].join(' '),
+                                  style: TextStyle(
+                                      fontWeight: FontWeight.w600,
+                                      color: '${r['status']}' == 'Approved'
+                                          ? Colors.green.shade700
+                                          : Colors.red.shade700)),
+                            ),
+                            TextButton.icon(
+                                onPressed: () => _revoke(r),
+                                icon: const Icon(Icons.undo, size: 18),
+                                label: const Text('Revoke')),
+                          ])
+                        else
                         Row(children: [
                           Expanded(
                               child: FilledButton.icon(

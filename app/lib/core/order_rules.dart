@@ -7,6 +7,7 @@
 // approval, not the calendar, is when the factory takes the order
 // (order_locked_after_approval.json, `no_time_cutoff`).
 
+import 'package:manna_field_sales/core/proforma_columns.dart';
 import 'package:manna_field_sales/core/session.dart';
 
 /// What the rep and the sales manager are told once an order is with the GM.
@@ -313,6 +314,77 @@ bool orderSignedOff(Map<String, dynamic> order, {required bool isLead}) {
 /// that authority sits with the GM and nowhere else.
 bool ratesLocked(Map<String, dynamic> order) =>
     !Session.I.isGM && (order['custom_rate_approved'] ?? 0) == 1;
+
+double _numOf(dynamic v) =>
+    v is num ? v.toDouble() : (double.tryParse('${v ?? ''}') ?? 0);
+
+/// Whether a reviewer may move [line]'s rate: any line whose rate nobody has
+/// approved yet, and any line at all for the GM. The dashboard's
+/// `rateEditable`, which the phone gained on 3 Dec 2026 (the user: the
+/// manager and the GM may do on the phone whatever they may on the web).
+///
+/// SAP's price does not lock a line here. That lock is on the rep's order
+/// form (`shared/DIVERGENCES.md`, "the order rate comes from SAP"); the
+/// reviewer's correction is a separate decision and both apps allow it.
+bool lineRateEditable(Map<String, dynamic> line, {required bool isGm}) =>
+    isGm || _numOf(line['custom_rate_approved']) != 1;
+
+/// What [line] comes to at [rate] per kg, or per can for solution, whose
+/// `custom_total_weight` is litres (`lineAmountAt` on the dashboard).
+double lineAmountAtRate(Map<String, dynamic> line, double rate) =>
+    (isSolutionCategory(line[kFieldCategory])
+        ? _numOf(line['qty'])
+        : _numOf(line[kFieldWeight])) *
+    rate;
+
+/// The order's lines with the reviewer's rate corrections written in, as the
+/// dashboard's `decideSalesOrder` writes them. [edits] is per kg (per can for
+/// solution), keyed by the line's row name.
+///
+/// Asked of each line AS STORED: a correction to a line somebody approved
+/// meanwhile is dropped unless the GM made it. An edited line keeps
+/// `qty x rate == weight x rate per kg`, which is what makes the order total
+/// agree with the proforma. Lines nobody edited go back exactly as they came.
+/// [lock] stamps every line approved, which only the push to SAP does.
+List<Map<String, dynamic>> applyRateEdits(
+  List<dynamic> items,
+  Map<String, double> edits, {
+  required bool isGm,
+  bool lock = false,
+}) {
+  return [
+    for (final raw in items.whereType<Map>())
+      () {
+        final l = raw.cast<String, dynamic>();
+        final next = {...l};
+        final edited = edits['${l['name']}'];
+        final current = _numOf(l[kFieldRatePerKg]);
+        if (edited != null &&
+            edited > 0 &&
+            edited != current &&
+            lineRateEditable(l, isGm: isGm)) {
+          final qty = _numOf(l['qty']);
+          final weight = _numOf(l[kFieldWeight]);
+          final fallback = _numOf(l['price_list_rate']) > 0
+              ? _numOf(l['price_list_rate'])
+              : _numOf(l['rate']);
+          final unit = isSolutionCategory(l[kFieldCategory])
+              ? edited
+              : (qty > 0 && weight > 0 ? edited * weight / qty : fallback);
+          next.addAll({
+            kFieldRatePerKg: edited,
+            'price_list_rate': unit,
+            'discount_percentage': 0,
+            'discount_amount': 0,
+            'rate': unit,
+            'amount': (qty * unit * 100).roundToDouble() / 100,
+          });
+        }
+        if (lock) next['custom_rate_approved'] = 1;
+        return next;
+      }(),
+  ];
+}
 
 /// What a Manna Treads SAP rate is multiplied by to give the figure in the
 /// item's rate box, or null when SAP does not price the item at all.

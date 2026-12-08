@@ -97,6 +97,12 @@ class ServerClock {
     return DateTime.now().add(_skew);
   }
 
+  /// Now as the server sees it, even inside [at]. Only for a date the server
+  /// judges against its own clock when the write lands: a lead order approval
+  /// kept on the phone and sent a day later must not ask for delivery before
+  /// the day ERPNext raises its order (3 Dec 2026).
+  DateTime liveNow() => DateTime.now().add(_skew);
+
   static const Symbol _zoneKey = #mannaWrittenAt;
 
   /// Runs [f] with [now] answering [moment].

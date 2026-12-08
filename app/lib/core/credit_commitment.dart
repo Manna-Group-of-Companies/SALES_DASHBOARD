@@ -34,7 +34,7 @@ const String kCommitmentTooShort = 'Say what, and by when.';
 const String kConditionRequired = "Keep or edit the rep's commitment. It cannot be empty.";
 const String kCommentEmpty = 'Write the comment first.';
 const String kSalesManagerCannotApprove = 'Needs GM credit approval. Send it to the GM.';
-const String kGmDoesNotPush = 'The GM approves credit; the sales manager pushes to SAP.';
+const String kGmDoesNotPush = 'The GM approves with Approve & Push to SAP.';
 
 /// The status the GM's approval writes. An option the Select carried unused
 /// until 24 Sep 2026; shown as "Approved by GM". The SAP sync only takes
@@ -76,11 +76,13 @@ class OrderActions {
   /// Approve to SAP — the sales manager's push. The GM never has it.
   final bool approve;
 
-  /// The GM's approval of the credit, which sends the order back to the
-  /// sales manager at [kPoFinalApproval].
+  /// The GM's approval that handed the order back to the sales manager at
+  /// [kPoFinalApproval]. Never offered since 7 Dec 2026: an order the GM
+  /// approved that way sat out of SAP for four days (SAL-ORD-2026-00195).
   final bool gmApprove;
 
-  /// The GM approves AND pushes to SAP in one step (17 Nov 2026, the user).
+  /// The GM's approval: it pushes to SAP in the same step (17 Nov 2026), and
+  /// since 7 Dec 2026 it is the GM's only approval.
   final bool gmPush;
 
   /// Send to the general manager.
@@ -113,8 +115,10 @@ class OrderActions {
 ///
 /// The GM approves the credit on anything not yet decided — including an order
 /// they trimmed back inside the limit, since it was escalated to them — and
-/// never pushes to SAP (asked for 24 Sep 2026). Until the sales manager
-/// pushes, the GM may still withdraw their approval by rejecting.
+/// since 7 Dec 2026 that approval is the push to SAP (the user: once the GM
+/// or the Manager has approved, it goes to SAP). An order left at
+/// [kPoFinalApproval] from before is the sales manager's or the GM's to
+/// push, and the GM may still withdraw it by rejecting.
 ///
 /// An unrecognised role is refused everything. The screen asks this, and so
 /// does [Api.approveSalesOrderPO].
@@ -138,9 +142,9 @@ OrderActions orderActions({
   final reject = s != 'Rejected';
 
   if (isGm) {
-    // Since 17 Nov 2026 the GM may also approve and push in one step - on
-    // anything not yet in SAP, including what they already approved.
-    return OrderActions(gmApprove: !gmApproved, gmPush: true, reject: reject, comment: true);
+    // The GM's approval is the push (7 Dec 2026) - on anything not yet in
+    // SAP, including what they approved before that and nobody pushed.
+    return OrderActions(gmPush: true, reject: reject, comment: true);
   }
 
   if (gmApproved) return const OrderActions(approve: true, comment: true);

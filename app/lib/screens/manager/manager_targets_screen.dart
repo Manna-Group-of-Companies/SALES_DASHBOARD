@@ -6,14 +6,22 @@
 // has raised an A/R invoice for, dated in the month (lib/core/sales_target.dart).
 // Taken off the manager's screen on 11 Oct 2026 while no targets were set, and
 // put back on 3 Nov 2026 on that basis.
+//
+// Since 3 Dec 2026 each rep also shows the dashboard's Orders, Paid and
+// Status, and tapping a rep opens their customers (rep_customers_screen.dart),
+// as clicking a rep does on the website.
 
 import 'dart:async';
 
 import 'package:flutter/material.dart';
 
 import 'package:manna_field_sales/core/errors.dart';
+import 'package:manna_field_sales/core/rep_customers.dart';
 import 'package:manna_field_sales/core/sales_target.dart';
 import 'package:manna_field_sales/core/session.dart';
+import 'package:manna_field_sales/screens/manager/manager_ui.dart'
+    show StatusPill, Tone;
+import 'package:manna_field_sales/screens/manager/rep_customers_screen.dart';
 import 'package:manna_field_sales/services/api.dart';
 
 class ManagerTargetsScreen extends StatefulWidget {
@@ -41,7 +49,52 @@ class _ManagerTargetsScreenState extends State<ManagerTargetsScreen> {
 
   String get _month => kTargetMonths[_monthIdx];
 
-  Future<TargetMonth> _load() => Api.getTargetMonth(_month, _year);
+  /// The month's orders per rep, and what each rep's customers have paid
+  /// against SAP's invoices: the dashboard's Orders, Ordered and Paid. Read
+  /// after the targets and best-effort, so they never hold the targets up;
+  /// null until known, and a failed read leaves them off the cards.
+  Map<String, RepMonthTotals>? _totals;
+  Map<String, double>? _paid;
+
+  /// Which load the columns belong to, so a slow answer for the month just
+  /// left does not land on the month now shown.
+  int _gen = 0;
+
+  Future<TargetMonth> _load() {
+    final gen = ++_gen;
+    _totals = null;
+    _paid = null;
+    final range = monthRange(_year, _monthIdx);
+    final f = Api.getTargetMonth(_month, _year);
+    unawaited(f.then((m) => _loadColumns(m, range, gen), onError: (_) {}));
+    return f;
+  }
+
+  Future<void> _loadColumns(
+      TargetMonth m, ({String from, String to}) range, int gen) async {
+    Map<String, RepMonthTotals>? totals;
+    Map<String, double>? paid;
+    await Future.wait([
+      () async {
+        try {
+          totals = await Api.getMonthOrdersByRep(range.from, range.to);
+        } catch (_) {}
+      }(),
+      () async {
+        try {
+          final cs = await Api.getCustomersOfReps(
+              [for (final r in m.rows) r.salesPerson]);
+          paid = paidByRep(
+              cs, await Api.getSapInvoices([for (final c in cs) '${c['name']}']));
+        } catch (_) {}
+      }(),
+    ]);
+    if (!mounted || gen != _gen) return;
+    setState(() {
+      _totals = totals;
+      _paid = paid;
+    });
+  }
 
   void _reload() => setState(() {
         _future = _load();
@@ -143,11 +196,13 @@ class _ManagerTargetsScreenState extends State<ManagerTargetsScreen> {
     }
   }
 
-  void _openInvoices(TargetRow r) => Navigator.push(
+  /// The rep's customers for the month; their invoices are one tap further,
+  /// from the Invoiced figure there.
+  void _openRep(TargetRow r) => Navigator.push(
       context,
       MaterialPageRoute(
-          builder: (_) => TargetInvoicesScreen(
-              row: r, title: '${r.salesPerson} · $_month $_year')));
+          builder: (_) =>
+              RepCustomersScreen(row: r, year: _year, monthIdx: _monthIdx)));
 
   @override
   Widget build(BuildContext context) {
@@ -238,7 +293,12 @@ class _ManagerTargetsScreenState extends State<ManagerTargetsScreen> {
                           onEdit: m.canEdit.contains(r.salesPerson)
                               ? () => _editTarget(r)
                               : null,
-                          onOpen: r.hasInvoices ? () => _openInvoices(r) : null,
+                          onOpen: () => _openRep(r),
+                          teamView: true,
+                          totals: _totals == null
+                              ? null
+                              : (_totals![r.salesPerson] ?? RepMonthTotals()),
+                          paid: _paid?[r.salesPerson],
                         ),
                     ]),
               );
@@ -258,8 +318,26 @@ class TargetCard extends StatelessWidget {
   final VoidCallback? onEdit;
   final VoidCallback? onOpen;
 
+  /// The manager's and the GM's list: the dashboard's Orders, Paid and
+  /// Status, and the card opens the rep's customers. The rep's own home card
+  /// leaves all three off and is unchanged.
+  final bool teamView;
+
+  /// The rep's orders in the month; null while not known.
+  final RepMonthTotals? totals;
+
+  /// Paid against the rep's customers' SAP invoices; null while SAP has none.
+  final double? paid;
+
   const TargetCard(
-      {super.key, required this.row, this.title, this.onEdit, this.onOpen});
+      {super.key,
+      required this.row,
+      this.title,
+      this.onEdit,
+      this.onOpen,
+      this.teamView = false,
+      this.totals,
+      this.paid});
 
   @override
   Widget build(BuildContext context) {
@@ -292,6 +370,12 @@ class TargetCard extends StatelessWidget {
                         onPressed: onEdit),
                 ]),
                 const SizedBox(height: 6),
+                if (teamView && totals != null)
+                  Text(
+                      'Orders: ${totals!.orders}'
+                      '${totals!.orders > 0 ? ' · ${r.money(totals!.ordered)} ordered' : ''}',
+                      style:
+                          const TextStyle(fontSize: 13, color: Colors.black87)),
                 // Achieved always shows, 0 until something is invoiced.
                 Text(
                     'Achieved (invoiced): ${r.format(r.achieved)}'
@@ -311,6 +395,26 @@ class TargetCard extends StatelessWidget {
                             text: '  ·  ${r.money(r.overdue)} overdue',
                             style: const TextStyle(color: Colors.red)),
                     ])),
+                if (teamView)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 4),
+                    child: Row(children: [
+                      Expanded(
+                        child: Text(
+                            // "—" until SAP's invoices reach ERPNext: a zero
+                            // would say nobody paid.
+                            'Paid: ${paid == null ? '—' : r.money(paid!)}',
+                            style: const TextStyle(
+                                fontSize: 13, color: Colors.black87)),
+                      ),
+                      StatusPill(repPayStatusLabel(repPayStatus(r)),
+                          tone: switch (repPayStatus(r)) {
+                            RepPayStatus.overdue => Tone.bad,
+                            RepPayStatus.notDue => Tone.warn,
+                            RepPayStatus.fullyPaid => Tone.good,
+                          }),
+                    ]),
+                  ),
                 ...[
                   if (r.hasTarget) ...[
                     const SizedBox(height: 8),
@@ -331,10 +435,11 @@ class TargetCard extends StatelessWidget {
                                 done ? FontWeight.bold : FontWeight.normal)),
                   ],
                   if (onOpen != null)
-                    const Align(
+                    Align(
                         alignment: Alignment.centerRight,
-                        child: Text('See invoices ›',
-                            style: TextStyle(
+                        child: Text(
+                            teamView ? 'View customers ›' : 'See invoices ›',
+                            style: const TextStyle(
                                 fontSize: 12, color: Color(0xFFF46A21)))),
                 ],
               ]),

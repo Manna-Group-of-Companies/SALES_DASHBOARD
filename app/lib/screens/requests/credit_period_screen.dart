@@ -1,8 +1,8 @@
 // Credit-period requests on the phone (16 Nov 2026). A rep asks from the
 // customer's screen; the rep's manager decides up to 30 days and pushes it to
 // SAP, and escalates 31 to 40 days to the GM, who decides and pushes those.
-// One list serves all three: what is waiting on this login first, with its
-// buttons, then everything else it may see. See core/credit_period_request.dart.
+// One list serves all three, with the dashboard's tabs and rep filter (3 Dec
+// 2026). See core/credit_period_request.dart.
 
 import 'package:flutter/material.dart';
 
@@ -18,6 +18,10 @@ String _date(String s) {
   final m = RegExp(r'^(\d{4})-(\d{2})-(\d{2})').firstMatch(s);
   return m == null ? '' : '${m[3]} ${_months[int.parse(m[2]!) - 1]}';
 }
+
+/// Neither in SAP nor rejected: the dashboard's CPR_OPEN, so both Open tabs
+/// count the same requests.
+const _kOpen = [kCprWithManager, kCprWithGm, kCprApproved, kCprSending];
 
 Color _statusColor(String status) => switch (status) {
       kCprInSap => const Color(0xFF2E7D32),
@@ -104,6 +108,12 @@ class _CreditPeriodRequestsScreenState extends State<CreditPeriodRequestsScreen>
   late Future<List<CreditPeriodRequest>> _future = Api.getCreditPeriodRequests();
   final Set<String> _busy = {};
 
+  /// 'waiting', 'open', a status, or 'all'. Null until chosen: a manager or
+  /// the GM opens on what waits on them, as the dashboard does, and a rep on
+  /// everything, since nothing ever waits on a rep.
+  String? _show;
+  String? _rep;
+
   void _reload() => setState(() => _future = Api.getCreditPeriodRequests());
 
   void _snack(String m) {
@@ -142,6 +152,10 @@ class _CreditPeriodRequestsScreenState extends State<CreditPeriodRequestsScreen>
     var note = '';
     if (action == 'reject') {
       final n = await _ask('Reject request', 'Why? The rep sees this', required: true, button: 'Reject');
+      if (n == null) return;
+      note = n;
+    } else if (action == 'approve') {
+      final n = await _ask('Approve request', 'Note for the rep (optional)', required: false, button: 'Approve');
       if (n == null) return;
       note = n;
     } else if (action == 'escalate') {
@@ -221,9 +235,21 @@ class _CreditPeriodRequestsScreenState extends State<CreditPeriodRequestsScreen>
                 child: Padding(padding: const EdgeInsets.all(20), child: Text(humanError(snap.error), textAlign: TextAlign.center)));
           }
           final all = snap.data!;
-          final waiting = all.where((r) => r.waitingOnMe).toList();
-          final rest = all.where((r) => !r.waitingOnMe).toList();
           final deciding = all.any((r) => r.actor == 'manager' || r.actor == 'gm');
+          final reps = {for (final r in all) if (r.salesPerson.isNotEmpty) r.salesPerson, ?_rep}.toList()..sort();
+          final byRep = all.where((r) => _rep == null || r.salesPerson == _rep).toList();
+          List<CreditPeriodRequest> inTab(String tab) => switch (tab) {
+                'waiting' => byRep.where((r) => r.waitingOnMe).toList(),
+                'open' => byRep.where((r) => _kOpen.contains(r.status)).toList(),
+                'all' => byRep,
+                _ => byRep.where((r) => r.status == tab).toList(),
+              };
+          final show = _show ?? (deciding ? 'waiting' : 'all');
+          final shown = inTab(show);
+          ChoiceChip chip(String tab, String label) => ChoiceChip(
+              label: Text('$label (${inTab(tab).length})'),
+              selected: show == tab,
+              onSelected: (_) => setState(() => _show = tab));
           return RefreshIndicator(
             onRefresh: () async => _reload(),
             child: ListView(padding: const EdgeInsets.all(12), children: [
@@ -232,28 +258,40 @@ class _CreditPeriodRequestsScreenState extends State<CreditPeriodRequestsScreen>
                   padding: EdgeInsets.all(24),
                   child: Text('No credit-period requests yet. A rep asks from the customer\'s screen.',
                       textAlign: TextAlign.center),
-                ),
-              if (waiting.isNotEmpty || deciding) ...[
-                Text(waiting.isEmpty ? 'Nothing waiting for you.' : 'Waiting for you (${waiting.length})',
-                    style: const TextStyle(fontWeight: FontWeight.bold)),
+                )
+              else ...[
+                if (reps.length > 1) ...[
+                  DropdownButtonFormField<String?>(
+                    initialValue: _rep,
+                    isExpanded: true,
+                    decoration: const InputDecoration(labelText: 'Rep', border: OutlineInputBorder(), isDense: true),
+                    items: [
+                      const DropdownMenuItem(child: Text('All reps')),
+                      for (final r in reps) DropdownMenuItem(value: r, child: Text(r, overflow: TextOverflow.ellipsis)),
+                    ],
+                    onChanged: (v) => setState(() => _rep = v),
+                  ),
+                  const SizedBox(height: 8),
+                ],
+                Wrap(spacing: 8, runSpacing: 4, children: [
+                  if (deciding) chip('waiting', 'Waiting for you'),
+                  chip('open', 'Open'),
+                  chip(kCprInSap, 'In SAP'),
+                  chip(kCprRejected, 'Rejected'),
+                  chip('all', 'All'),
+                ]),
                 const SizedBox(height: 8),
-                for (final r in waiting)
+                if (shown.isEmpty)
+                  Padding(
+                    padding: const EdgeInsets.all(24),
+                    child: Text(show == 'waiting' ? 'Nothing waiting for you.' : 'No requests.',
+                        textAlign: TextAlign.center),
+                  ),
+                for (final r in shown)
                   Padding(
                     padding: const EdgeInsets.only(bottom: 8),
-                    child: CreditPeriodCard(r: r, showRep: true, actions: _buttons(r)),
-                  ),
-              ],
-              if (rest.isNotEmpty) ...[
-                const SizedBox(height: 12),
-                if (waiting.isNotEmpty || deciding)
-                  const Padding(
-                    padding: EdgeInsets.only(bottom: 8),
-                    child: Text('Other requests', style: TextStyle(fontWeight: FontWeight.bold)),
-                  ),
-                for (final r in rest)
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 8),
-                    child: CreditPeriodCard(r: r, showRep: r.actor != 'rep'),
+                    child: CreditPeriodCard(
+                        r: r, showRep: r.actor != 'rep', actions: r.waitingOnMe ? _buttons(r) : null),
                   ),
               ],
             ]),
@@ -418,7 +456,7 @@ class _CreditPeriodCustomerSectionState extends State<CreditPeriodCustomerSectio
       future: _future,
       builder: (context, snap) {
         final rows = snap.data ?? const <CreditPeriodRequest>[];
-        final open = rows.where((r) => [kCprWithManager, kCprWithGm, kCprApproved, kCprSending].contains(r.status)).toList();
+        final open = rows.where((r) => _kOpen.contains(r.status)).toList();
         final latest = rows.isEmpty ? null : rows.first;
         return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           Row(children: [

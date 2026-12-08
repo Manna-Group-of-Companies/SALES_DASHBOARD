@@ -94,3 +94,75 @@ List<String> _distinct(Iterable<String> values) {
   set.sort();
   return set;
 }
+
+// THE DASHBOARD'S READING (3 December 2026)
+//
+// The stock list's quality and pattern pickers offer what the dashboard's
+// Stock page offers, option for option, so they read a name the way
+// `client/src/domain/itemNaming.ts` does. That reading parts from
+// [parseItemName] on two shapes, and the pickers follow the dashboard on both:
+//
+//   * a name that opens with its width ("PCTR 240 MSP 133 MG") gives nothing
+//     at all — the dashboard does not offer MSP from it;
+//   * the token after the width is the pattern even when it is a number
+//     ("BLACK PEARL 130 90" offers 90).
+//
+// [parseItemName] is left as it was. Nothing on screen reads it any more, and
+// its own tests pin the other answer to both shapes.
+
+/// An item name as the dashboard parses it. Blank where a part is absent.
+class DashboardItemName {
+  final String quality;
+
+  /// The first standalone number, or null where there is none.
+  final int? width;
+  final String pattern;
+
+  /// True when the shape was recognised end to end: quality, width, pattern.
+  final bool parsed;
+
+  const DashboardItemName(
+      {this.quality = '', this.width, this.pattern = '', this.parsed = false});
+}
+
+/// [raw] parsed as `parseItemName` in `client/src/domain/itemNaming.ts`.
+DashboardItemName parseItemNameAsDashboard(String? raw) {
+  final s = (raw ?? '')
+      .toUpperCase()
+      .replaceAll(RegExp(r'''[^A-Z0-9 .'"/-]'''), ' ')
+      .replaceAll(RegExp(r'\s+'), ' ')
+      .trim();
+  var prefix = '';
+  for (final p in _prefixes) {
+    if (s.startsWith(p) && p.length > prefix.length) prefix = p;
+  }
+  final body = s.substring(prefix.length).trim();
+  if (body.isEmpty) return const DashboardItemName();
+
+  final tokens = body.split(' ');
+  final at = tokens.indexWhere(RegExp(r'^\d+$').hasMatch);
+  if (at <= 0) return const DashboardItemName();
+
+  final pattern = at + 1 < tokens.length ? tokens[at + 1] : '';
+  return DashboardItemName(
+      quality: tokens.take(at).join(' '),
+      width: int.tryParse(tokens[at]),
+      pattern: pattern,
+      parsed: pattern.isNotEmpty);
+}
+
+/// Distinct values for a picker, sorted, with names that give none simply
+/// absent — never as a blank option, which would read as "any".
+List<String> distinctOf(
+    Iterable<String> names, String Function(DashboardItemName) pick) {
+  final set = <String>{};
+  for (final n in names) {
+    final v = pick(parseItemNameAsDashboard(n));
+    if (v.isNotEmpty) set.add(v);
+  }
+  return set.toList()..sort();
+}
+
+/// Whether a picker is worth showing. One value is not a choice: it is a
+/// control that can only be set to what it already shows.
+bool worthOffering(List<String> values) => values.length > 1;

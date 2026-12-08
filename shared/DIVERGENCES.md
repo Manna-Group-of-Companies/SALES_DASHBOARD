@@ -1137,6 +1137,14 @@ rule into a fixture.
 The manager's rate decision on review (`rateEditable`) is a separate feature
 and is not touched by this.
 
+**The phone has it too since 3 Dec 2026** (the user: whatever the manager and
+the GM may do on the web they may do on the phone, SAP-priced lines
+included). `lineRateEditable` and `applyRateEdits` in
+`app/lib/core/order_rules.dart` follow `rateEditable` and `decideSalesOrder`:
+any line not yet approved, any line for the GM, saved with the decision
+(approve, Send to GM, the GM's approval) and never on its own. The rep's
+order form keeps SAP's price locked.
+
 ---
 
 ## The phone works with no signal; the dashboard does not — **decided 13 November 2026**
@@ -1188,3 +1196,44 @@ the same rule: its rate is typed (see "The order rate comes from SAP on the
 phone, is typed on the dashboard" above), so it cannot use a missing SAP rate
 as the test anyway. **To close:** read `manna_customer_rates` in the
 dashboard's order screen and hide by the same fixture.
+
+
+## Converting a lead order — **made one rule 3 December 2026; three differences left**
+
+What a lead order becomes on approval is now `fixtures/lead_conversion.json`
+on both sides: the customer, the unit, the Sales Order and its lines, the
+delivery date, and whether the server held it. Until then the dashboard's
+conversion sent no unit and no line breakdown, so its orders were never
+PASS M's and PASS A refused them for having no weight on every run; it
+dated the order the day the lead order was taken; and it never looked for a
+customer already made, so a lead with two lead orders became two customers
+(the phone did the same once the GST number became optional). What still
+differs, all known and accepted:
+
+- **The lead order's status after approval.** The phone writes `Approved`,
+  the dashboard `Converted`. Both apps read both as signed off
+  (`orderSignedOff` / `leadOrderApproved`), so nothing can approve one twice.
+  Left as it is: lead orders already carry both values.
+- **The approver's unit, used only when the rep has none.** The phone falls
+  back to the manager's own unit, then the unit of the team they manage; the
+  dashboard to the manager's own `Sales Person` unit only. A rep with no unit
+  is the case to fix, not this.
+- **A held order with no signal.** The phone keeps an approval it cannot
+  send and sends it later; the server's answer then is not shown, and the
+  manager learns the order was held from their queue, where it waits at
+  `Pending Approval`. The dashboard is always online and says so at once.
+
+
+## The GM's approval is the push — **one rule since 7 December 2026**
+
+Not a divergence between the apps, but the rule both held changed, and the
+old one is written in many places. Until 7 December the GM had two
+approvals: one that pushed to SAP and one that handed the order back to the
+sales manager at `Pending Final Approval`. SAL-ORD-2026-00195 was approved
+with the second on 3 December and sat out of SAP for four days. The user's
+rule now: an order the GM or the Manager approved goes to SAP. Both apps
+offer the GM only the push (`fixtures/credit_commitment.json`, `gm_approve`
+false everywhere), and the Server Script `manna_sap_ready_on_approval` turns
+a step into `Pending Final Approval` into the approved status for whatever
+still writes it. `Pending Final Approval` is still read everywhere - orders
+from before may carry it - and nothing writes it.

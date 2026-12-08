@@ -140,7 +140,9 @@ export function followUpTimeline(input: {
       kind: 'approved',
       who: input.gmApprovedBy || 'The GM',
       role: 'General Manager',
-      text: 'Approved the credit and sent the order back to the sales manager to push to SAP.',
+      // No word on where it went: before 7 Dec 2026 back to the sales manager,
+      // since then to SAP - the order's own track says which.
+      text: 'Approved the credit.',
     });
   }
 

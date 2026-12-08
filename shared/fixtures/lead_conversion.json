@@ -1,0 +1,274 @@
+{
+  "_about": "What a lead order becomes when a Manager approves it, on either app (3 Dec 2026): the phone's lib/core/lead_conversion.dart, used by Api._approveLeadOrderNow, and the dashboard's src/domain/leadConversion.ts, used by approveLeadOrder. The lead becomes a customer and the Sales Order is raised asking for 'PO Approved - Ready for SAP', carrying what the order sync's PASS M needs: the unit (custom_company) - an order with none is never PASS M's, and PASS A would send it straight to Hi-Tech - and the per-family line breakdown, without which every line 'has no weight'. Whether it is approved is the server's to say: manna_sap_ready_on_approval (app/server/sap_ready_on_approval.py) saves it at 'Pending Approval' instead when PASS M would refuse it, which for a customer made by this same conversion it always does (no Manna Treads code yet). Each app reads the saved status back, asks SAP to pick the order up only when it stayed approved, and otherwise tells the Manager it waits for approval. Throughout, a text that is null, empty, spaces or the word 'null' is blank: an unset field reads back all of those ways. Before 3 Dec the dashboard sent no unit and no breakdown and dated the order the day the lead order was taken, and the phone asked for delivery on the lead order's date even once it had passed, which ERPNext refuses - after the customer has been made.",
+
+  "unit": {
+    "_about": "Which unit the order is for: the rep's (the lead order's sales_person), as on every order the rep raises; else the approving Manager's; else none, and then nothing is converted. Blank is none.",
+    "cases": [
+      { "why": "the rep's unit, as on every order the rep raises", "rep_unit": "Manna Treads", "approver_unit": "Manna Tyre Retreads", "expect": "Manna Treads" },
+      { "why": "the GM has no unit of their own; the rep's still decides", "rep_unit": "Manna Treads", "approver_unit": null, "expect": "Manna Treads" },
+      { "why": "a rep with no unit on record: the approving Manager's", "rep_unit": " ", "approver_unit": "Manna Treads", "expect": "Manna Treads" },
+      { "why": "no unit anywhere: refused before anything is made", "rep_unit": null, "approver_unit": "", "expect": null }
+    ]
+  },
+
+  "company": {
+    "_about": "The ERPNext Company a unit books into. Only the UAE unit sells out of the dirham company.",
+    "cases": [
+      { "why": "Treads books into the Indian company", "unit": "Manna Treads", "expect": "Manna Rubber Products Private Limited" },
+      { "why": "Retreads is the Indian business too", "unit": "Manna Tyre Retreads", "expect": "Manna Rubber Products Private Limited" },
+      { "why": "only the UAE unit sells out of the dirham company", "unit": "Manna Tyres UAE", "expect": "Manna Rubber UAE" }
+    ]
+  },
+
+  "gstin": {
+    "_about": "The lead's GSTIN as the conversion uses it: trimmed and upper-cased; blank, or the text 'null', is none. With none, no customer is looked for by GSTIN - a blank filter matches every unregistered customer (the GST number is optional since 3 Dec 2026). With one, a customer that already has it is reused rather than duplicated.",
+    "cases": [
+      { "why": "trimmed and upper-cased, as SAP and the GST portal write it", "value": " 32abcde1234f1z5 ", "expect": "32ABCDE1234F1Z5" },
+      { "why": "blank is none", "value": "", "expect": "" },
+      { "why": "unset is none", "value": null, "expect": "" },
+      { "why": "the word null is an unset field read back, not a GSTIN", "value": "null", "expect": "" }
+    ]
+  },
+
+  "customer": {
+    "_about": "The Customer a lead becomes. Made only when none exists already: first the customer made from this same lead (Customer.lead_name, which both apps set) is reused - a lead with two lead orders and no GSTIN would otherwise become two customers - then one with the lead's GSTIN, if it has one. Named for the shop (company_name), else the lead's name. The rep is the lead's, else the approver's. customer_group is the site's first group (mandatory, and a lead has none), passed in. Absent keys must be absent, not blank.",
+    "cases": [
+      {
+        "why": "an unregistered shop: no GSTIN is sent, and the location the rep captured comes across",
+        "lead_doc": "CRM-LEAD-2026-01930",
+        "lead": {
+          "lead_name": "Sunrise Tyres - Payyavoor", "company_name": "Sunrise Tyres - Payyavoor", "custom_gstin": null,
+          "custom_address": "Payyavoor", "custom_sales_route": "Prashanth - Kannur - Kasargodu", "mobile_no": "9000000001",
+          "custom_sales_person": "Prashanth", "custom_latitude": 12.057537, "custom_longitude": 75.5825195,
+          "custom_verified_latitude": 12.057537, "custom_verified_longitude": 75.5825195, "custom_location_status": "Verified"
+        },
+        "approver_rep": "Pareeth",
+        "customer_group": "Commercial",
+        "expect": {
+          "customer_name": "Sunrise Tyres - Payyavoor", "customer_type": "Company", "lead_name": "CRM-LEAD-2026-01930",
+          "custom_address": "Payyavoor", "custom_sales_route": "Prashanth - Kannur - Kasargodu", "custom_phone": "9000000001",
+          "custom_assigned_reps": "Prashanth",
+          "custom_latitude": 12.057537, "custom_longitude": 75.5825195,
+          "custom_verified_latitude": 12.057537, "custom_verified_longitude": 75.5825195,
+          "custom_location_status": "Verified", "customer_group": "Commercial"
+        }
+      },
+      {
+        "why": "a lead with no shop name is named for the lead; its GSTIN, rep fallback and territory come across; an uncaptured location says so",
+        "lead_doc": "CRM-LEAD-2026-99001",
+        "lead": {
+          "lead_name": "Royal Tyres", "company_name": "  ", "custom_gstin": "32abcde1234f1z5",
+          "custom_address": "Alakode", "custom_sales_route": "Prashanth - Kannur - Kasargodu", "mobile_no": null,
+          "custom_sales_person": null, "custom_latitude": null, "custom_longitude": null,
+          "custom_verified_latitude": null, "custom_verified_longitude": null, "custom_location_status": null,
+          "territory": "Kerala"
+        },
+        "approver_rep": "Pareeth",
+        "customer_group": null,
+        "expect": {
+          "customer_name": "Royal Tyres", "customer_type": "Company", "lead_name": "CRM-LEAD-2026-99001",
+          "custom_gstin": "32ABCDE1234F1Z5",
+          "custom_address": "Alakode", "custom_sales_route": "Prashanth - Kannur - Kasargodu", "custom_phone": "",
+          "custom_assigned_reps": "Pareeth",
+          "custom_latitude": null, "custom_longitude": null,
+          "custom_verified_latitude": null, "custom_verified_longitude": null,
+          "custom_location_status": "Not Captured", "territory": "Kerala"
+        }
+      },
+      {
+        "why": "unset fields read back as '' or 'null' are blank like null: no rep anywhere sends none, the text 'null' is never a name, a phone or a territory, and a location the lead never had goes as null",
+        "lead_doc": "CRM-LEAD-2026-99002",
+        "lead": {
+          "lead_name": " Kavya Tyre Works ", "company_name": "null", "custom_gstin": "null",
+          "custom_address": "Iritty", "custom_sales_route": "null", "mobile_no": "null",
+          "custom_sales_person": "", "custom_latitude": 11.98, "custom_longitude": 75.67,
+          "custom_location_status": "", "territory": "null"
+        },
+        "approver_rep": null,
+        "customer_group": "Commercial",
+        "expect": {
+          "customer_name": "Kavya Tyre Works", "customer_type": "Company", "lead_name": "CRM-LEAD-2026-99002",
+          "custom_address": "Iritty", "custom_sales_route": "", "custom_phone": "",
+          "custom_latitude": 11.98, "custom_longitude": 75.67,
+          "custom_verified_latitude": null, "custom_verified_longitude": null,
+          "custom_location_status": "Not Captured", "customer_group": "Commercial"
+        }
+      }
+    ]
+  },
+
+  "delivery_date": {
+    "_about": "The order's delivery date: the one the rep agreed with the customer while it is still ahead; today once it has passed (the order is late already, and ERPNext refuses an order delivered before the day it is raised); a week from today when the lead order has none. A datetime is read as its day.",
+    "cases": [
+      { "why": "the customer's date, still ahead", "lead_order": "2026-12-10", "today": "2026-12-03", "expect": "2026-12-10" },
+      { "why": "due the day it is approved", "lead_order": "2026-12-03", "today": "2026-12-03", "expect": "2026-12-03" },
+      { "why": "LO-00012: wanted by 20 Nov, approved on 3 Dec - due at once", "lead_order": "2026-11-20", "today": "2026-12-03", "expect": "2026-12-03" },
+      { "why": "no date on the lead order: a week", "lead_order": null, "today": "2026-12-03", "expect": "2026-12-10" },
+      { "why": "a blank date is no date", "lead_order": "", "today": "2026-12-28", "expect": "2027-01-04" },
+      { "why": "a datetime is read as its day", "lead_order": "2026-12-10 00:00:00", "today": "2026-12-03", "expect": "2026-12-10" }
+    ]
+  },
+
+  "orders": {
+    "_about": "The Sales Order body. Lines with no item or no quantity are dropped; an order left with none raises nothing (null), and the approval is then refused before the customer is made - as it is for a lead order that names no lead, or has no unit. A line's breakdown goes across as the rep entered it, a field the line does not carry as null. transaction_date is not sent: ERPNext dates the order the day it is raised. custom_order_placed_at is the rep's (the lead order's, else its creation), which settles who ordered first. Freight and transport are carried only when they are one of the known values. Absent keys must be absent, not blank.",
+    "cases": [
+      {
+        "why": "LO-00012 as it stood on 3 Dec: hot rubber by the kilo and by the roll, each line with its kilos and rate per kilo",
+        "lead_order": {
+          "name": "LO-00012", "lead": "CRM-LEAD-2026-01930", "sales_person": "Prashanth",
+          "order_date": "2026-11-18", "delivery_date": "2026-11-20",
+          "custom_transport_mode": "By Road", "custom_delivery_mode": "To Pay",
+          "custom_order_placed_at": "2026-11-18 19:01:42", "creation": "2026-11-18 19:01:42.723767",
+          "items": [
+            { "item_code": "HMD001100", "item_name": "HOT MANNA DOUBLE BLUE 34 13 (BLACK PEARL)", "custom_product_category": "CTR", "custom_rolls": 0, "custom_loose_belts": 0, "custom_boxes": 0, "custom_cans": 0, "custom_total_weight": 25, "custom_rate_per_kg": 313, "custom_packing_note": "25 kg", "custom_rate_approved": 0, "custom_price_list_rate": 0, "custom_discount_percentage": 0, "custom_fulfilment_mode": "", "qty": 25, "rate": 313, "amount": 7825 },
+            { "item_code": "HMD001160", "item_name": "HOT MANNA DOUBLE BLUE 40 15 (BLACK PEARL)", "custom_product_category": "CTR", "custom_rolls": 1, "custom_loose_belts": 0, "custom_boxes": 0, "custom_cans": 0, "custom_total_weight": 30, "custom_rate_per_kg": 313, "custom_packing_note": "1 roll · 30.00 kg", "custom_rate_approved": 0, "custom_price_list_rate": 0, "custom_discount_percentage": 0, "custom_fulfilment_mode": "", "qty": 1, "rate": 9390, "amount": 9390 },
+            { "item_code": "HMD001260", "item_name": "HOT MANNA DOUBLE BLUE 52 18 (BLACK PEARL)", "custom_product_category": "CTR", "custom_rolls": 0, "custom_loose_belts": 0, "custom_boxes": 0, "custom_cans": 0, "custom_total_weight": 35, "custom_rate_per_kg": 313, "custom_packing_note": "35 kg", "custom_rate_approved": 0, "custom_price_list_rate": 0, "custom_discount_percentage": 0, "custom_fulfilment_mode": "", "qty": 35, "rate": 313, "amount": 10955 },
+            { "item_code": "HMD001370", "item_name": "HOT MANNA DOUBLE BLUE 64 20 (BLACK PEARL)", "custom_product_category": "CTR", "custom_rolls": 1, "custom_loose_belts": 0, "custom_boxes": 0, "custom_cans": 0, "custom_total_weight": 33.5, "custom_rate_per_kg": 313, "custom_packing_note": "1 roll · 33.50 kg", "custom_rate_approved": 0, "custom_price_list_rate": 0, "custom_discount_percentage": 0, "custom_fulfilment_mode": "", "qty": 1, "rate": 10485.5, "amount": 10485.5 }
+          ]
+        },
+        "customer": "Sunrise Tyres - Payyavoor",
+        "unit": "Manna Treads",
+        "approver_rep": "Pareeth",
+        "today": "2026-12-03",
+        "now": "2026-12-03 12:40:00",
+        "expect": {
+          "customer": "Sunrise Tyres - Payyavoor",
+          "company": "Manna Rubber Products Private Limited",
+          "custom_sales_person": "Prashanth",
+          "custom_company": "Manna Treads",
+          "custom_delivery_mode": "To Pay",
+          "custom_transport_mode": "By Road",
+          "delivery_date": "2026-12-03",
+          "custom_proforma_required": 1,
+          "custom_proforma_status": "Ready",
+          "custom_po_status": "PO Approved - Ready for SAP",
+          "custom_rate_approved": 1,
+          "custom_order_placed_at": "2026-11-18 19:01:42",
+          "items": [
+            { "item_code": "HMD001100", "qty": 25, "rate": 313, "price_list_rate": 313, "discount_percentage": 0, "discount_amount": 0, "custom_product_category": "CTR", "custom_rolls": 0, "custom_loose_belts": 0, "custom_boxes": 0, "custom_cans": 0, "custom_total_weight": 25, "custom_rate_per_kg": 313, "custom_packing_note": "25 kg", "custom_fulfilment_mode": "", "custom_rate_approved": 1 },
+            { "item_code": "HMD001160", "qty": 1, "rate": 9390, "price_list_rate": 9390, "discount_percentage": 0, "discount_amount": 0, "custom_product_category": "CTR", "custom_rolls": 1, "custom_loose_belts": 0, "custom_boxes": 0, "custom_cans": 0, "custom_total_weight": 30, "custom_rate_per_kg": 313, "custom_packing_note": "1 roll · 30.00 kg", "custom_fulfilment_mode": "", "custom_rate_approved": 1 },
+            { "item_code": "HMD001260", "qty": 35, "rate": 313, "price_list_rate": 313, "discount_percentage": 0, "discount_amount": 0, "custom_product_category": "CTR", "custom_rolls": 0, "custom_loose_belts": 0, "custom_boxes": 0, "custom_cans": 0, "custom_total_weight": 35, "custom_rate_per_kg": 313, "custom_packing_note": "35 kg", "custom_fulfilment_mode": "", "custom_rate_approved": 1 },
+            { "item_code": "HMD001370", "qty": 1, "rate": 10485.5, "price_list_rate": 10485.5, "discount_percentage": 0, "discount_amount": 0, "custom_product_category": "CTR", "custom_rolls": 1, "custom_loose_belts": 0, "custom_boxes": 0, "custom_cans": 0, "custom_total_weight": 33.5, "custom_rate_per_kg": 313, "custom_packing_note": "1 roll · 33.50 kg", "custom_fulfilment_mode": "", "custom_rate_approved": 1 }
+          ]
+        }
+      },
+      {
+        "why": "a line with no item and a line of nothing are dropped; an aged batch comes across; freight not one of the known values is left off; no date and no placed-at: a week, and the lead order's creation",
+        "lead_order": {
+          "name": "LO-99001", "lead": "CRM-LEAD-2026-99001", "sales_person": "Prashanth",
+          "order_date": "2026-11-20", "delivery_date": null,
+          "custom_transport_mode": null, "custom_delivery_mode": "Free",
+          "custom_order_placed_at": "", "creation": "2026-11-20 10:15:30.123456",
+          "items": [
+            { "item_code": "", "custom_product_category": "PCTR", "custom_rolls": 2, "custom_total_weight": 24, "qty": 2, "rate": 3360, "amount": 6720 },
+            { "item_code": "PV001600510", "custom_product_category": "PCTR", "custom_rolls": 0, "custom_total_weight": 0, "qty": 0, "rate": 3640, "amount": 0 },
+            { "item_code": "SM030001", "item_name": "VULCANIZING SOLUTION MANNA 30", "custom_product_category": "Vulcanizing Solution", "custom_rolls": 0, "custom_loose_belts": 0, "custom_boxes": 0, "custom_cans": 2, "custom_total_weight": 60, "custom_rate_per_kg": null, "custom_packing_note": "2 cans · 60 L", "custom_fulfilment_mode": "", "custom_aged_batch": "AB-0007", "qty": 2, "rate": 5430, "amount": 10860 }
+          ]
+        },
+        "customer": "Royal Tyres",
+        "unit": "Manna Treads",
+        "approver_rep": "Pareeth",
+        "today": "2026-12-03",
+        "now": "2026-12-03 12:40:00",
+        "expect": {
+          "customer": "Royal Tyres",
+          "company": "Manna Rubber Products Private Limited",
+          "custom_sales_person": "Prashanth",
+          "custom_company": "Manna Treads",
+          "delivery_date": "2026-12-10",
+          "custom_proforma_required": 1,
+          "custom_proforma_status": "Ready",
+          "custom_po_status": "PO Approved - Ready for SAP",
+          "custom_rate_approved": 1,
+          "custom_order_placed_at": "2026-11-20 10:15:30",
+          "items": [
+            { "item_code": "SM030001", "qty": 2, "rate": 5430, "price_list_rate": 5430, "discount_percentage": 0, "discount_amount": 0, "custom_product_category": "Vulcanizing Solution", "custom_rolls": 0, "custom_loose_belts": 0, "custom_boxes": 0, "custom_cans": 2, "custom_total_weight": 60, "custom_rate_per_kg": null, "custom_packing_note": "2 cans · 60 L", "custom_fulfilment_mode": "", "custom_aged_batch": "AB-0007", "custom_rate_approved": 1 }
+          ]
+        }
+      },
+      {
+        "why": "a lead order with no rep falls to the approver; nothing placed-at and no creation: the moment it is raised",
+        "lead_order": {
+          "name": "LO-99002", "lead": "CRM-LEAD-2026-99001", "sales_person": "",
+          "delivery_date": "2026-12-05", "custom_transport_mode": "By KSRTC", "custom_delivery_mode": "Paid",
+          "items": [
+            { "item_code": "PV001600510", "custom_product_category": "PCTR", "custom_rolls": 1, "custom_loose_belts": 0, "custom_boxes": 0, "custom_cans": 0, "custom_total_weight": 13, "custom_rate_per_kg": 280, "custom_packing_note": "1 roll · 13.00 kg (avg)", "custom_fulfilment_mode": "", "qty": 1, "rate": 3640, "amount": 3640 }
+          ]
+        },
+        "customer": "Royal Tyres",
+        "unit": "Manna Tyres UAE",
+        "approver_rep": "Pareeth",
+        "today": "2026-12-03",
+        "now": "2026-12-03 12:40:00",
+        "expect": {
+          "customer": "Royal Tyres",
+          "company": "Manna Rubber UAE",
+          "custom_sales_person": "Pareeth",
+          "custom_company": "Manna Tyres UAE",
+          "custom_delivery_mode": "Paid",
+          "custom_transport_mode": "By KSRTC",
+          "delivery_date": "2026-12-05",
+          "custom_proforma_required": 1,
+          "custom_proforma_status": "Ready",
+          "custom_po_status": "PO Approved - Ready for SAP",
+          "custom_rate_approved": 1,
+          "custom_order_placed_at": "2026-12-03 12:40:00",
+          "items": [
+            { "item_code": "PV001600510", "qty": 1, "rate": 3640, "price_list_rate": 3640, "discount_percentage": 0, "discount_amount": 0, "custom_product_category": "PCTR", "custom_rolls": 1, "custom_loose_belts": 0, "custom_boxes": 0, "custom_cans": 0, "custom_total_weight": 13, "custom_rate_per_kg": 280, "custom_packing_note": "1 roll · 13.00 kg (avg)", "custom_fulfilment_mode": "", "custom_rate_approved": 1 }
+          ]
+        }
+      },
+      {
+        "why": "an order left with no usable lines raises nothing",
+        "lead_order": {
+          "name": "LO-99003", "lead": "CRM-LEAD-2026-99001", "sales_person": "Prashanth", "delivery_date": "2026-12-05",
+          "items": [ { "item_code": "  ", "qty": 3, "rate": 100, "amount": 300 }, { "item_code": "HMD001100", "qty": -1, "rate": 313, "amount": -313 } ]
+        },
+        "customer": "Royal Tyres",
+        "unit": "Manna Treads",
+        "approver_rep": "Pareeth",
+        "today": "2026-12-03",
+        "now": "2026-12-03 12:40:00",
+        "expect": null
+      },
+      {
+        "why": "a line written before the breakdown existed sends each part as null, never a guessed figure",
+        "lead_order": {
+          "name": "LO-99004", "lead": "CRM-LEAD-2026-99001", "sales_person": "Prashanth", "delivery_date": "2026-12-05",
+          "custom_order_placed_at": "2026-12-01 09:30:00",
+          "items": [ { "item_code": "BG000025", "qty": 25, "rate": 250, "amount": 6250 } ]
+        },
+        "customer": "Royal Tyres",
+        "unit": "Manna Treads",
+        "approver_rep": "Pareeth",
+        "today": "2026-12-03",
+        "now": "2026-12-03 12:40:00",
+        "expect": {
+          "customer": "Royal Tyres",
+          "company": "Manna Rubber Products Private Limited",
+          "custom_sales_person": "Prashanth",
+          "custom_company": "Manna Treads",
+          "delivery_date": "2026-12-05",
+          "custom_proforma_required": 1,
+          "custom_proforma_status": "Ready",
+          "custom_po_status": "PO Approved - Ready for SAP",
+          "custom_rate_approved": 1,
+          "custom_order_placed_at": "2026-12-01 09:30:00",
+          "items": [
+            { "item_code": "BG000025", "qty": 25, "rate": 250, "price_list_rate": 250, "discount_percentage": 0, "discount_amount": 0, "custom_product_category": null, "custom_rolls": null, "custom_loose_belts": null, "custom_boxes": null, "custom_cans": null, "custom_total_weight": null, "custom_rate_per_kg": null, "custom_packing_note": null, "custom_fulfilment_mode": null, "custom_rate_approved": 1 }
+          ]
+        }
+      }
+    ]
+  },
+
+  "held": {
+    "_about": "Whether the server held the order: anything but approved, read back from the saved Sales Order. The Manager is then told it waits for approval, not that it went to SAP.",
+    "cases": [
+      { "why": "stayed approved: SAP is asked to pick it up", "saved_status": "PO Approved - Ready for SAP", "expect": false },
+      { "why": "the server held it: it waits in the Manager's queue", "saved_status": "Pending Approval", "expect": true },
+      { "why": "anything but approved is held - the safe side: SAP is never asked for an order the server did not leave approved", "saved_status": "", "expect": true },
+      { "why": "no status read back counts as held too", "saved_status": null, "expect": true }
+    ]
+  }
+}

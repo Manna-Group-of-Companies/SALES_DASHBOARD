@@ -17,11 +17,16 @@
 // of them out of the pool today and the rest made to order.
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import 'package:manna_field_sales/core/credit.dart';
 import 'package:manna_field_sales/core/credit_commitment.dart';
 import 'package:manna_field_sales/core/errors.dart';
 import 'package:manna_field_sales/core/payment_commitment.dart';
+import 'package:manna_field_sales/core/proforma_columns.dart';
+import 'package:manna_field_sales/core/proforma_release.dart';
+import 'package:manna_field_sales/core/utils.dart';
+import 'package:manna_field_sales/core/week.dart';
 import 'package:manna_field_sales/core/order_rules.dart';
 import 'package:manna_field_sales/core/order_track.dart';
 import 'package:manna_field_sales/core/pick_list.dart';
@@ -30,14 +35,35 @@ import 'package:manna_field_sales/widgets/order_track_view.dart';
 import 'package:manna_field_sales/core/session.dart';
 import 'package:manna_field_sales/widgets/commitment_thread.dart';
 import 'package:manna_field_sales/widgets/gm_condition_dialog.dart';
+import 'package:manna_field_sales/widgets/reject_reason_dialog.dart';
 import 'package:manna_field_sales/models/min_stock.dart';
 import 'package:manna_field_sales/models/product_category.dart';
 import 'package:manna_field_sales/screens/orders/order_screen.dart';
+import 'package:manna_field_sales/screens/requests/payment_commitments_screen.dart'
+    show CommitmentRecordCard;
 import 'package:manna_field_sales/models/order_ref.dart';
 import 'package:manna_field_sales/services/api.dart';
 import 'package:manna_field_sales/widgets/sap_sent_chips.dart';
 import 'package:manna_field_sales/widgets/sync_all_button.dart';
 import 'package:manna_field_sales/core/sap_sent.dart';
+
+/// What the review's rate box lets through: a figure with at most two
+/// decimals, as the rep's own rate box allows. Commas and spaces are dropped
+/// first rather than ending the figure, because the second filter keeps only
+/// its first match: a pasted "5,430" would otherwise become "5" (solution is
+/// priced per can, in the thousands).
+final List<TextInputFormatter> reviewRateFormatters = [
+  FilteringTextInputFormatter.deny(RegExp(r'[,\s]')),
+  FilteringTextInputFormatter.allow(RegExp(r'^\d*\.?\d{0,2}')),
+];
+
+/// The rate a review box's text stands for, or null when it stands for none:
+/// blank, zero or a bare dot. Such a box holds the decision back rather than
+/// letting the line go at the stored rate while the box shows something else.
+double? reviewRateOf(String text) {
+  final n = double.tryParse(text.trim());
+  return n == null || n <= 0 ? null : n;
+}
 
 class ManagerOrderReviewScreen extends StatefulWidget {
   final String orderName;
@@ -75,6 +101,15 @@ class _ManagerOrderReviewScreenState extends State<ManagerOrderReviewScreen> {
   Map<String, Product> _products = {};
   bool _busy = false;
 
+  /// The GM's decision, on the page as the dashboard has it (3 Dec 2026, the
+  /// user) rather than in a dialog behind the button. Seeded once from the
+  /// rep's commitment; a reload after a sync must not wipe what the GM typed.
+  final _gmTerms = TextEditingController();
+  final _gmNote = TextEditingController();
+  DateTime? _gmDue;
+  bool _gmSeeded = false;
+  String? _gmTermsError;
+
   @override
   void initState() {
     super.initState();
@@ -85,6 +120,8 @@ class _ManagerOrderReviewScreenState extends State<ManagerOrderReviewScreen> {
   @override
   void dispose() {
     SapSyncAll.epoch.removeListener(_reload);
+    _gmTerms.dispose();
+    _gmNote.dispose();
     super.dispose();
   }
 
@@ -101,6 +138,12 @@ class _ManagerOrderReviewScreenState extends State<ManagerOrderReviewScreen> {
   bool get _isLead => widget.isLead;
 
   Future<void> _load() async {
+    // Every load starts from the stored rates, as the dashboard's does. Typed
+    // corrections carried past a reload kept counting after their boxes had
+    // gone: an order the GM approved meanwhile showed the corrected amounts
+    // while the push went at the GM's figures.
+    _rateEdits.clear();
+    _badRateText.clear();
     _order = _isLead
         ? await Api.getLeadOrder(widget.orderName)
         : await Api.getOrder(widget.orderName);
@@ -139,7 +182,28 @@ class _ManagerOrderReviewScreenState extends State<ManagerOrderReviewScreen> {
       ]);
       _track = trackForRow(_order, extras[0] as List<PickList>?,
           pickListsSince: extras[1] as String);
+      if (!_gmSeeded) {
+        _gmSeeded = true;
+        // The rep's words are the GM's starting point: approving as-is is the
+        // common case, and retyping them is how they get changed by accident.
+        _gmTerms.text = _s(_order['custom_credit_commitment']);
+        _gmDue = DateTime.parse(defaultConditionDue(
+            _order['custom_credit_commitment_due'], serverNow()));
+      }
+      // Held to 10 days when the approval is a payment commitment, so the
+      // default is never a date the save refuses. On every load, as the
+      // dashboard does: the route that sets the cap may have been unreadable
+      // on the first.
+      final cap = _gmDueCap;
+      if (cap != null && _gmDue != null && _gmDue!.isAfter(cap)) _gmDue = cap;
     }
+  }
+
+  /// The latest payment date the GM may give, or null when there is no cap.
+  DateTime? get _gmDueCap {
+    if (!_gmNeedsCommitment) return null;
+    final t = serverNow();
+    return DateTime(t.year, t.month, t.day).add(const Duration(days: 10));
   }
 
   void _snack(String m) => ScaffoldMessenger.of(context).showSnackBar(
@@ -161,11 +225,73 @@ class _ManagerOrderReviewScreenState extends State<ManagerOrderReviewScreen> {
   /// preferred the stored `amount` and fell back to qty x rate. The same
   /// fallback applies, and for the same reason — `amount` is not always
   /// written on a custom child table — but there is no discount to apply.
-  static double _lineAmount(Map<String, dynamic> it) {
+  ///
+  /// A rate the reviewer has typed but not yet saved counts at its new figure,
+  /// so the total and the credit picture show its effect before the decision
+  /// (as the dashboard's review does).
+  double _lineAmount(Map<String, dynamic> it) {
+    final moved = _movedRate(it);
+    if (moved != null) return lineAmountAtRate(it, moved);
     final amount = _num(it['amount']);
     if (amount > 0) return amount;
     return _num(it['qty']) * _num(it['rate']);
   }
+
+  /// The reviewer's corrections to line rates, per kg (per can for solution),
+  /// by line row name. They save with the decision and nowhere else, as on
+  /// the dashboard (3 Dec 2026).
+  final Map<String, double> _rateEdits = {};
+
+  /// Boxes holding text that is not a rate above zero, by line row name, with
+  /// that text. Such a box saves nothing, so the decisions that save rates
+  /// wait until it is put right: "5,430" used to be dropped without a word,
+  /// and Approve & Push locked the rep's rate. The text is kept so a box
+  /// rebuilt after scrolling away shows what was typed, not the stored rate.
+  final Map<String, String> _badRateText = {};
+
+  /// The corrected rate for [it], or null when it has none that would save.
+  double? _movedRate(Map<String, dynamic> it) {
+    final e = _rateEdits['${it['name']}'];
+    if (e == null || e <= 0 || e == _num(it['custom_rate_per_kg'])) return null;
+    if (!_ratesStatusOpen) return null;
+    return lineRateEditable(it, isGm: Session.I.isGM) ? e : null;
+  }
+
+  bool get _ratesMoved => _items.any((it) => _movedRate(it) != null);
+
+  /// The status half of [_ratesOpen]: a customer order still undecided by
+  /// this login's lights, before the GM's approval (the push goes at the GM's
+  /// figures) - the dashboard's `statusAllowsEdit`. Apart from [_ratesOpen]
+  /// because [_movedRate] asks it, and [_acts] reaches [_movedRate] through
+  /// [_escalates] and the order total, so asking [_ratesOpen] there would
+  /// recurse for ever whenever the route is unread.
+  bool get _ratesStatusOpen {
+    if (_isLead || _approved || _gmApproved || _rejected || _cancelled) {
+      return false;
+    }
+    final role =
+        orderRoleOf(isGM: Session.I.isGM, isManager: Session.I.isManager);
+    return statusAllowsEdit(_order['custom_po_status'], role);
+  }
+
+  /// Whether this login may correct rates here now: [_ratesStatusOpen] plus
+  /// a decision that would carry the rates, since nothing else saves them.
+  bool get _ratesOpen {
+    if (!_ratesStatusOpen) return false;
+    final a = _acts;
+    return a.approve || a.escalate || a.gmApprove || a.gmPush;
+  }
+
+  /// A box holds something that is not a rate: the decisions that would save
+  /// the rates wait (a rejection saves none, so it does not).
+  bool get _ratesUnreadable => _badRateText.isNotEmpty;
+
+  /// Only what would actually save, so a box typed back to its old figure
+  /// sends nothing.
+  Map<String, double> get _rateEditsToSave => {
+        for (final it in _items)
+          if (_movedRate(it) != null) '${it['name']}': _movedRate(it)!,
+      };
 
   /// What the customer will be invoiced. The credit limit is checked against
   /// this, and the rep's rate is already the rate after discount.
@@ -309,20 +435,51 @@ class _ManagerOrderReviewScreenState extends State<ManagerOrderReviewScreen> {
    */
 
   /// The GM's approval of a customer order: on the rep's commitment, which
-  /// becomes their condition. The dialog is the confirmation. It does not
-  /// push to SAP — the order goes back to the sales manager, who does.
-  /// [push] (17 Nov 2026, the user): approve AND push to SAP in one step,
-  /// instead of handing the order back to the sales manager.
-  Future<void> _gmApprove({bool push = false}) async {
+  /// becomes their condition. The dialog is the confirmation. Since 7 Dec
+  /// 2026 it is always the push to SAP: the approval that handed the order
+  /// back to the sales manager is gone.
+  Future<void> _gmApprove({bool push = true}) async {
+    // Taken before the dialog: a sync settling while it is open reloads the
+    // order and clears the boxes, and the approval must still carry the
+    // rates that were on screen when it was pressed.
+    final rates = _rateEditsToSave;
     final terms = await askGmCondition(context,
         party: '${_customer['customer_name'] ?? _order['customer'] ?? ''}',
         rep: '${_order['custom_sales_person'] ?? 'the rep'}',
         commitment: _order['custom_credit_commitment'],
-        commitmentDue: _order['custom_credit_commitment_due']);
+        commitmentDue: _order['custom_credit_commitment_due'],
+        push: push,
+        // As [_gmCommit] checks it, so the dialog offers no date it refuses.
+        paymentCommitment: _gmNeedsCommitment && !_gmApproved);
     if (terms == null || !mounted) return;
+    return _gmCommit(terms, push: push, rateEdits: rates);
+  }
+
+  /// The GM's approval from the form on the page: the same save as the
+  /// dialog's, plus the comment to the sales manager, posted first so it sits
+  /// in the thread beside the commitment (as the dashboard does).
+  Future<void> _gmApproveFromForm({required bool push}) async {
+    final text = _gmTerms.text.trim();
+    final problem =
+        approvalConditionProblem(_order['custom_credit_commitment'], text);
+    if (problem != null) {
+      setState(() => _gmTermsError = problem);
+      return;
+    }
+    final due = _gmDue ?? serverNow();
+    return _gmCommit(GmApproval(text, isoDate(due)),
+        push: push, note: _gmNote.text.trim(), rateEdits: _rateEditsToSave);
+  }
+
+  Future<void> _gmCommit(GmApproval terms,
+      {bool push = true,
+      String note = '',
+      required Map<String, double> rateEdits}) async {
     if (_gmNeedsCommitment && !_gmApproved) {
+      // Server time, as the date was offered and as the save judges it: on
+      // the phone's clock a day out, the capped default read as too long.
       final problem = pcCheckApproval(
-          approvedOn: _isoDay(DateTime.now()), commitment: terms.dueIso, remarks: terms.condition);
+          approvedOn: _isoDay(serverNow()), commitment: terms.dueIso, remarks: terms.condition);
       if (problem != null) {
         _snack(problem == 'remarks'
             ? 'Write the condition: it is the payment commitment for this order.'
@@ -337,8 +494,15 @@ class _ManagerOrderReviewScreenState extends State<ManagerOrderReviewScreen> {
         await Api.givePaymentCommitment(widget.orderName, terms.dueIso, terms.condition,
             customerName: '${_customer['customer_name'] ?? ''}');
       }
+      if (note.isNotEmpty) {
+        await Api.addCreditComment(salesOrder: widget.orderName, comment: note);
+        _gmNote.clear();
+      }
       final saved = await Api.approveEscalatedOrder(widget.orderName,
-          condition: terms.condition, dueDateIso: terms.dueIso, push: push);
+          condition: terms.condition,
+          dueDateIso: terms.dueIso,
+          push: push,
+          rateEdits: _gmApproved ? const {} : rateEdits);
       if (!mounted) return;
       if (saved == false) {
         // The approval stands, so the order will not come back to be approved
@@ -385,15 +549,21 @@ class _ManagerOrderReviewScreenState extends State<ManagerOrderReviewScreen> {
       return;
     }
 
-    if (approve && !_isLead && Session.I.isGM) return _gmApprove();
+    if (approve && !_isLead && Session.I.isGM) return _gmApprove(push: true);
 
     // Over the limit escalates — unless the GM has already approved it, when
     // the only thing left is the push.
     final escalating = approve && _escalates && !_gmApproved;
 
+    // Taken before the questions below: a sync settling while one is open
+    // reloads the order and clears the boxes, and the decision must still
+    // carry the rates that were on screen when it was pressed.
+    final rates = _rateEditsToSave;
+
     // Asked before anything is written. Kept to a line each: the screen
     // above already shows what the decision rests on.
     String gmNote = '';
+    String rejectReason = '';
     ({String date, String remarks})? commitment;
     if (approve && _gmApproved) {
       final by = _s(_order['custom_gm_approved_by']);
@@ -418,26 +588,47 @@ class _ManagerOrderReviewScreenState extends State<ManagerOrderReviewScreen> {
         ].join(' '),
       );
       if (ok != true) return;
+    } else if (_isLead) {
+      final ok = await _confirm('Reject this order?', 'It goes back to the rep.',
+          action: 'Reject', destructive: true);
+      if (ok != true) return;
     } else {
       final withdrawing = Session.I.isGM && _gmApproved;
-      final ok = await _confirm(
-          withdrawing ? 'Withdraw your approval?' : 'Reject this order?',
-          'It goes back to the rep.',
-          action: withdrawing ? 'Withdraw' : 'Reject',
-          destructive: true);
-      if (ok != true) return;
+      final d = await askRejectReason(context,
+          title: withdrawing ? 'Withdraw your approval?' : 'Reject this order?',
+          body: withdrawing
+              ? 'The order is rejected and its condition closed. It goes back '
+                  'to the rep.'
+              : 'It goes back to the rep.',
+          action: withdrawing ? 'Withdraw' : 'Reject');
+      if (d == null) return;
+      rejectReason = d.reason;
     }
 
     setState(() => _busy = true);
     try {
       if (_isLead) {
-        final customer = await Api.approveLeadOrder(widget.orderName, approve);
-        _snack(approve
-            ? (customer == null
-                ? 'Approved.'
-                : 'Approved — converted to customer $customer.')
-            : 'Rejected.');
-        if (mounted) Navigator.pop(context, true);
+        final done = await Api.approveLeadOrder(widget.orderName, approve);
+        if (!mounted) return;
+        if (done.held) {
+          // Raised, but the server held it from SAP (3 Dec 2026): it is back
+          // in the Manager's own queue, so "approved" would send them away
+          // from it. Long enough to read the reason; the messenger is the
+          // app's, so it outlives this screen.
+          ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+            duration: const Duration(seconds: 12),
+            content: Text('Converted to customer ${done.customer}. Sales Order '
+                '${done.salesOrder} waits for approval. '
+                '${done.heldMessage ?? ''}'),
+          ));
+        } else {
+          _snack(approve
+              ? (done.customer == null
+                  ? 'Approved.'
+                  : 'Approved — converted to customer ${done.customer}.')
+              : 'Rejected.');
+        }
+        Navigator.pop(context, true);
         return;
       }
       if (escalating) {
@@ -447,16 +638,26 @@ class _ManagerOrderReviewScreenState extends State<ManagerOrderReviewScreen> {
           await Api.addCreditComment(
               salesOrder: widget.orderName, comment: gmNote);
         }
-        await Api.escalateSalesOrderPOToGM(widget.orderName);
+        // A corrected rate travels to the GM with the order rather than being
+        // dropped on the way. Only an approval locks it.
+        await Api.escalateSalesOrderPOToGM(widget.orderName,
+            rateEdits: rates);
         _snack('Sent to the GM.');
       } else {
+        // The reason first, so it is on the record even if the rejection has
+        // to be pressed again (the dashboard's order).
+        if (!approve && rejectReason.isNotEmpty) {
+          await Api.addCreditComment(
+              salesOrder: widget.orderName, comment: 'Rejected: $rejectReason');
+        }
         if (commitment != null) {
           // First, so the approval's save finds it (the server refuses an
           // approval that needs one without it).
           await Api.givePaymentCommitment(widget.orderName, commitment.date, commitment.remarks,
               customerName: '${_customer['customer_name'] ?? ''}');
         }
-        await Api.approveSalesOrderPO(widget.orderName, approve);
+        await Api.approveSalesOrderPO(widget.orderName, approve,
+            rateEdits: approve ? rates : const {});
         _snack(approve
             ? (_gmApproved ? 'Pushed to SAP.' : 'Approved.')
             : 'Rejected.');
@@ -480,7 +681,9 @@ class _ManagerOrderReviewScreenState extends State<ManagerOrderReviewScreen> {
       if (needs['over_limit'] == true) 'Over the credit limit by Rs ${(needs['excess'] as num? ?? 0).round()}',
     ].join('; ');
     final remarks = TextEditingController();
-    final today = DateTime.now();
+    // The server's today, which the save counts the 10 days from: on the
+    // phone's, a phone a day fast refused today itself as already past.
+    final today = serverNow();
     final first = DateTime(today.year, today.month, today.day);
     DateTime? picked;
     String? error;
@@ -694,6 +897,20 @@ class _ManagerOrderReviewScreenState extends State<ManagerOrderReviewScreen> {
               const SizedBox(height: 12),
               _missingCard(),
             ],
+            // The dashboard's two warnings (3 Dec 2026 on the phone).
+            if (!_isLead && _num(_order['custom_changed_after_approval']) == 1) ...[
+              const SizedBox(height: 12),
+              _note(const Color(0xFFFFEBEE), Icons.warning_amber, Colors.red.shade800,
+                  'Changed after approval. Production may be working to the old quantities.'),
+            ],
+            // Sent to SAP before the decision (the order sync did that until
+            // 19 Nov 2026). Rejecting does not touch SAP: the sync never cancels.
+            if (!_isLead && !_approved && _s(_order['custom_mt_sales_order']).isNotEmpty) ...[
+              const SizedBox(height: 12),
+              _note(const Color(0xFFFFF3E0), Icons.info_outline, Colors.orange.shade900,
+                  'Already in SAP as Manna Treads SO ${_s(_order['custom_mt_sales_order'])}. '
+                  'If you reject it, that SAP order has to be cancelled in SAP by hand.'),
+            ],
             const SizedBox(height: 12),
             _creditCard(),
             // Straight under the credit picture it answers. Keyed on the
@@ -704,6 +921,13 @@ class _ManagerOrderReviewScreenState extends State<ManagerOrderReviewScreen> {
                   key: ValueKey('${_order['modified']}'),
                   order: _order,
                   overLimit: _escalates),
+              // The customer's record of payment commitments: kept and missed
+              // promises are what the credit call rests on (the dashboard's
+              // TemporaryCreditNote and queue card, 3 Dec 2026).
+              if (_s(_order['customer']).isNotEmpty) ...[
+                const SizedBox(height: 12),
+                CommitmentRecordCard(customer: _s(_order['customer'])),
+              ],
             ],
             const SizedBox(height: 16),
             const Text('Lines', style: TextStyle(fontWeight: FontWeight.bold)),
@@ -715,16 +939,36 @@ class _ManagerOrderReviewScreenState extends State<ManagerOrderReviewScreen> {
             // Why a locked order is locked was spelled out here. The status
             // line at the top already says it — approved, with the GM,
             // cancelled — and the paragraph was clutter on a phone.
-            if (canEditOrder(_order))
+            // Not while a corrected rate waits to be saved: the edit screen
+            // saves the lines as stored and the correction would be lost
+            // (the dashboard locks its line editor the same way).
+            if (canEditOrder(_order)) ...[
               OutlinedButton.icon(
-                onPressed: _busy ? null : _edit,
+                onPressed: _busy || _ratesMoved ? null : _edit,
                 icon: const Icon(Icons.edit),
                 label: const Padding(
                     padding: EdgeInsets.all(8),
                     child: Text('Add / Remove / Requantify')),
               ),
+              if (_ratesMoved)
+                const Padding(
+                  padding: EdgeInsets.only(top: 4),
+                  child: Text(
+                      'Decide first, or put the rates back, to change the lines.',
+                      style: TextStyle(fontSize: 11.5, color: Colors.black54)),
+                ),
+            ],
             const Divider(height: 28),
             _decisionSection(),
+            // Beside the buttons it holds back, because the box itself may be
+            // scrolled out of sight by now.
+            if (_ratesUnreadable)
+              const Padding(
+                padding: EdgeInsets.only(top: 6),
+                child: Text(
+                    'Enter the rate marked in red, or put it back, to decide.',
+                    style: TextStyle(fontSize: 11.5, color: Colors.black54)),
+              ),
             if (_busy)
               const Padding(
                   padding: EdgeInsets.only(top: 20),
@@ -929,13 +1173,20 @@ class _ManagerOrderReviewScreenState extends State<ManagerOrderReviewScreen> {
             // discounted one, so a manager could see what was given away — but
             // the rate the rep types is already the rate after discount.
             Text('Rs ${_lineAmount(it).toStringAsFixed(2)}',
-                style: const TextStyle(fontWeight: FontWeight.w600)),
+                style: TextStyle(
+                    fontWeight: FontWeight.w600,
+                    color: _movedRate(it) != null
+                        ? Colors.deepOrange.shade800
+                        : null)),
           ]),
           const SizedBox(height: 2),
-          Text(
-              '${it['custom_packing_note'] ?? ''}'
-              '${_num(it['custom_rate_per_kg']) > 0 ? '  ·  Rs ${trimQty(_num(it['custom_rate_per_kg']))}/kg' : ''}',
-              style: const TextStyle(fontSize: 11, color: Colors.black54)),
+          if (_ratesOpen && lineRateEditable(it, isGm: Session.I.isGM))
+            _rateEditRow(it)
+          else
+            Text(
+                '${it['custom_packing_note'] ?? ''}'
+                '${_num(it['custom_rate_per_kg']) > 0 ? '  ·  Rs ${trimQty(_num(it['custom_rate_per_kg']))}/${isSolutionCategory(it[kFieldCategory]) ? 'can' : 'kg'}' : ''}',
+                style: const TextStyle(fontSize: 11, color: Colors.black54)),
           // "Rate final", "made to order" and where the line is served from
           // were each a line here until 11 Oct 2026. SAP commits stock when
           // the order reaches it, so none of them was a decision for the
@@ -949,6 +1200,56 @@ class _ManagerOrderReviewScreenState extends State<ManagerOrderReviewScreen> {
     );
   }
 
+  /// The packing note and a box for the line's rate, which the reviewer may
+  /// correct before deciding. A reload rebuilds it at the stored figure
+  /// ([_load] clears the corrections), so it never shows a rate that would
+  /// not save.
+  Widget _rateEditRow(Map<String, dynamic> it) {
+    final row = '${it['name']}';
+    final perCan = isSolutionCategory(it[kFieldCategory]);
+    final stored = _num(it['custom_rate_per_kg']);
+    return Row(children: [
+      Expanded(
+        child: Text('${it['custom_packing_note'] ?? ''}',
+            style: const TextStyle(fontSize: 11, color: Colors.black54)),
+      ),
+      SizedBox(
+        width: 120,
+        child: TextFormField(
+          key: ValueKey('rate-$row-${_order['modified']}'),
+          initialValue:
+              _badRateText[row] ?? trimQty(_rateEdits[row] ?? stored),
+          enabled: !_busy,
+          // The keyboard type alone still sends commas, a second dot or a
+          // minus; only a formatter keeps them out.
+          keyboardType: const TextInputType.numberWithOptions(decimal: true),
+          inputFormatters: reviewRateFormatters,
+          textAlign: TextAlign.right,
+          style: const TextStyle(fontSize: 13),
+          decoration: InputDecoration(
+            isDense: true,
+            prefixText: 'Rs ',
+            suffixText: perCan ? '/can' : '/kg',
+            border: const OutlineInputBorder(),
+            contentPadding:
+                const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+            errorText: _badRateText.containsKey(row) ? 'Enter a rate' : null,
+          ),
+          onChanged: (v) => setState(() {
+            final n = reviewRateOf(v);
+            if (n == null) {
+              _rateEdits.remove(row);
+              _badRateText[row] = v;
+            } else {
+              _rateEdits[row] = n;
+              _badRateText.remove(row);
+            }
+          }),
+        ),
+      ),
+    ]);
+  }
+
   /// The order total.
   ///
   /// It was a green panel with a before/after/percentage breakdown whenever
@@ -956,11 +1257,18 @@ class _ManagerOrderReviewScreenState extends State<ManagerOrderReviewScreen> {
   /// discount feature went on 17 September 2026 and the rep's rate is already
   /// net, so there is one figure.
   Widget _totalsBlock() =>
-      Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-        const Text('Order total',
-            style: TextStyle(fontWeight: FontWeight.bold)),
-        Text('Rs ${_orderTotal.toStringAsFixed(2)}',
-            style: const TextStyle(fontWeight: FontWeight.bold)),
+      Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
+        Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+          const Text('Order total',
+              style: TextStyle(fontWeight: FontWeight.bold)),
+          Text('Rs ${_orderTotal.toStringAsFixed(2)}',
+              style: const TextStyle(fontWeight: FontWeight.bold)),
+        ]),
+        if (_ratesMoved)
+          Text(
+              'Was Rs ${_num(_order['grand_total'] ?? _order['total']).toStringAsFixed(2)}'
+              ' · new rates save with your decision',
+              style: const TextStyle(fontSize: 11.5, color: Colors.black54)),
       ]);
 
   /*
@@ -1036,7 +1344,10 @@ class _ManagerOrderReviewScreenState extends State<ManagerOrderReviewScreen> {
       return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         _note(const Color(0xFFFFEBEE), Icons.cancel, Colors.red,
             'Rejected and returned to the rep.'),
-        if (!_isLead && !Session.I.isGM) ...[
+        // The sales manager's alone, as on the dashboard. A rep reaches this
+        // screen from their commitment history, and "not the GM" offered them
+        // the manager's undo.
+        if (!_isLead && Session.I.isManager && !Session.I.isGM) ...[
           const SizedBox(height: 10),
           OutlinedButton.icon(
             onPressed: _busy ? null : _undoReject,
@@ -1125,6 +1436,10 @@ class _ManagerOrderReviewScreenState extends State<ManagerOrderReviewScreen> {
       );
     }
 
+    if (isGm && !_gmApproved && (acts.gmApprove || acts.gmPush)) {
+      return _gmDecisionForm(acts);
+    }
+
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       if (acts.escalate)
         Container(
@@ -1165,7 +1480,7 @@ class _ManagerOrderReviewScreenState extends State<ManagerOrderReviewScreen> {
               borderRadius: BorderRadius.circular(6)),
           child: Text(
               isGm
-                  ? 'You approved the credit. The sales manager pushes it to SAP.'
+                  ? 'You approved the credit. It has not gone to SAP yet: push it.'
                   : '$approvedLine.',
               style: const TextStyle(fontSize: 12.5)),
         ),
@@ -1175,7 +1490,9 @@ class _ManagerOrderReviewScreenState extends State<ManagerOrderReviewScreen> {
         SizedBox(
           width: double.infinity,
           child: FilledButton.icon(
-              onPressed: _busy ? null : () => _gmApprove(push: true),
+              onPressed: _busy || _ratesUnreadable
+                  ? null
+                  : () => _gmApprove(push: true),
               icon: const Icon(Icons.cloud_upload),
               label: Padding(
                   padding: const EdgeInsets.all(8),
@@ -1187,7 +1504,8 @@ class _ManagerOrderReviewScreenState extends State<ManagerOrderReviewScreen> {
         if (forward)
           Expanded(
               child: FilledButton.icon(
-                  onPressed: _busy ? null : () => _decide(true),
+                  onPressed:
+                      _busy || _ratesUnreadable ? null : () => _decide(true),
                   icon: Icon(_gmApproved && !isGm
                       ? Icons.cloud_upload
                       : Icons.check),
@@ -1215,6 +1533,151 @@ class _ManagerOrderReviewScreenState extends State<ManagerOrderReviewScreen> {
                           ? 'Withdraw approval'
                           : 'Reject')))),
       ]),
+    ]);
+  }
+
+  /// The GM's decision on an order waiting for them, laid out as the
+  /// dashboard's GmOrderPage lays it out: condition, payment date, a comment
+  /// to the sales manager, then approve-and-push and reject (the approval
+  /// that went back to the manager is never offered since 7 Dec 2026). The rules are the ones the dialog applied; only where they
+  /// are asked changed.
+  Widget _gmDecisionForm(OrderActions acts) {
+    final needsPc = _gmNeedsCommitment;
+    final required =
+        conditionRequiredOnApproval(_order['custom_credit_commitment']) ||
+            needsPc;
+    final withTerms = _gmTerms.text.trim().isNotEmpty;
+    final cap = _gmDueCap;
+    final due = _gmDue ?? serverNow();
+    final holdsProforma = proformaHeld(
+        customer: _customer,
+        orderTotal: _orderTotal,
+        poStatus: _order['custom_po_status'],
+        proformaStatus: _order['custom_proforma_status']);
+    const label = TextStyle(fontSize: 12.5, color: Colors.black54);
+
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      const Text('Your decision',
+          style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
+      const SizedBox(height: 10),
+      if (needsPc)
+        Container(
+          margin: const EdgeInsets.only(bottom: 12),
+          padding: const EdgeInsets.all(10),
+          decoration: BoxDecoration(
+              color: const Color(0xFFFFF8E1),
+              border: Border.all(color: const Color(0xFFFFE082)),
+              borderRadius: BorderRadius.circular(8)),
+          child: Text(
+              '${_route?['gm_lock'] == true ? 'The customer missed a payment commitment that is not cleared. ' : ''}'
+              'Approving gives another payment commitment: the condition is '
+              'its terms and the date its payment date, at most 10 days '
+              'from today.',
+              style: const TextStyle(fontSize: 12.5)),
+        ),
+      Text(required ? 'Condition' : 'Condition (optional)', style: label),
+      const SizedBox(height: 4),
+      TextField(
+        controller: _gmTerms,
+        enabled: !_busy,
+        minLines: 2,
+        maxLines: 4,
+        decoration: InputDecoration(
+          hintText: 'Clear the 60-day outstanding before the next delivery',
+          border: const OutlineInputBorder(),
+          isDense: true,
+          errorText: _gmTermsError,
+          errorMaxLines: 3,
+        ),
+        // Rebuilt on each change so the button names follow the text.
+        onChanged: (_) => setState(() => _gmTermsError = null),
+      ),
+      const SizedBox(height: 12),
+      Text(needsPc ? 'Payment commitment date (up to 10 days)' : 'Due date',
+          style: label),
+      const SizedBox(height: 4),
+      Align(
+        alignment: Alignment.centerLeft,
+        child: OutlinedButton.icon(
+          onPressed: _busy
+              ? null
+              : () async {
+                  final t = serverNow();
+                  final today = DateTime(t.year, t.month, t.day);
+                  final last = cap ?? today.add(const Duration(days: 365));
+                  final picked = await showDatePicker(
+                    context: context,
+                    initialDate: due.isBefore(today)
+                        ? today
+                        : (due.isAfter(last) ? last : due),
+                    firstDate: today,
+                    lastDate: last,
+                  );
+                  if (picked != null) setState(() => _gmDue = picked);
+                },
+          icon: const Icon(Icons.calendar_today, size: 16),
+          label: Text(
+              '${due.day.toString().padLeft(2, '0')}-${due.month.toString().padLeft(2, '0')}-${due.year}'),
+        ),
+      ),
+      const SizedBox(height: 12),
+      const Text('Comment to sales manager (optional)', style: label),
+      const SizedBox(height: 4),
+      TextField(
+        controller: _gmNote,
+        enabled: !_busy,
+        minLines: 2,
+        maxLines: 3,
+        decoration: const InputDecoration(
+          hintText: 'Anything the sales manager should know',
+          border: OutlineInputBorder(),
+          isDense: true,
+        ),
+      ),
+      const SizedBox(height: 14),
+      if (acts.gmPush)
+        FilledButton(
+          onPressed: _busy || _ratesUnreadable
+              ? null
+              : () => _gmApproveFromForm(push: true),
+          child: Padding(
+            padding: const EdgeInsets.all(10),
+            child: Text(withTerms
+                ? 'Approve with condition & Push to SAP'
+                : 'Approve & Push to SAP'),
+          ),
+        ),
+      if (acts.gmApprove) ...[
+        const SizedBox(height: 8),
+        OutlinedButton(
+          onPressed: _busy || _ratesUnreadable
+              ? null
+              : () => _gmApproveFromForm(push: false),
+          child: Padding(
+            padding: const EdgeInsets.all(10),
+            child: Text(withTerms
+                ? 'Approve with condition (back to the manager)'
+                : 'Approve (back to the manager)'),
+          ),
+        ),
+      ],
+      if (acts.reject) ...[
+        const SizedBox(height: 4),
+        Align(
+          alignment: Alignment.centerLeft,
+          child: TextButton(
+            style: TextButton.styleFrom(foregroundColor: Colors.red.shade700),
+            onPressed: _busy ? null : () => _decide(false),
+            child: const Text('Reject…'),
+          ),
+        ),
+      ],
+      if (holdsProforma)
+        const Padding(
+          padding: EdgeInsets.only(top: 6),
+          child: Text("Approving releases the rep's held proforma.",
+              style: TextStyle(fontSize: 12, color: Colors.black54)),
+        ),
     ]);
   }
 
