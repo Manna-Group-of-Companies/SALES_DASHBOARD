@@ -1053,11 +1053,15 @@ class Api {
   /// the invoice inevitable. Doing it here rather than at order-taking keeps
   /// unapproved prospects out of the customer master entirely.
   ///
-  /// GSTIN is the join key. Accounts will create the same party in SAP by hand
-  /// afterwards, and the eventual sync matches ERPNext to SAP on the GST
-  /// number — so two customers sharing one GSTIN would make that match
-  /// ambiguous. An existing customer with the same GSTIN is therefore reused
-  /// rather than duplicated, which also makes this safe to call twice.
+  /// GSTIN is the join key when there is one. Accounts will create the same
+  /// party in SAP by hand afterwards, and the eventual sync matches ERPNext to
+  /// SAP on the GST number — so two customers sharing one GSTIN would make that
+  /// match ambiguous. An existing customer with the same GSTIN is therefore
+  /// reused rather than duplicated, which also makes this safe to call twice.
+  ///
+  /// A lead with no GSTIN (allowed since 3 Dec 2026) skips that lookup: a
+  /// filter on a blank GSTIN would hand back whichever unregistered customer
+  /// came first and file this order under a stranger.
   ///
   /// Returns the customer's name.
   static Future<String> _convertLeadToCustomerNow(String leadName) async {
@@ -1069,11 +1073,14 @@ class Api {
           'Lead is missing ${missing.join(', ')} — cannot convert.');
     }
 
-    final gstin = '${lead['custom_gstin']}'.trim().toUpperCase();
-    final existing = await _list('Customer',
-        fields: '["name"]',
-        filters: '[["custom_gstin","=","$gstin"]]',
-        limit: 1);
+    var gstin = '${lead['custom_gstin'] ?? ''}'.trim().toUpperCase();
+    if (gstin == 'NULL') gstin = '';
+    final existing = gstin.isEmpty
+        ? const <dynamic>[]
+        : await _list('Customer',
+            fields: '["name"]',
+            filters: '[["custom_gstin","=","$gstin"]]',
+            limit: 1);
     if (existing.isNotEmpty) {
       await _put('Lead', leadName, {'status': 'Converted'});
       return '${existing.first['name']}';
@@ -1089,7 +1096,7 @@ class Api {
       // Records where the customer came from, so the trail survives even
       // though the Lead keeps existing.
       'lead_name': leadName,
-      'custom_gstin': gstin,
+      if (gstin.isNotEmpty) 'custom_gstin': gstin,
       'custom_address': '${lead['custom_address'] ?? ''}',
       'custom_sales_route': '${lead['custom_sales_route'] ?? ''}',
       'custom_phone': '${lead['mobile_no'] ?? ''}',

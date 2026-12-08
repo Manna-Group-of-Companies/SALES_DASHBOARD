@@ -8,7 +8,7 @@
  * on an order's own page.
  */
 import { useEffect, useMemo, useState } from 'react';
-import type { TeamOrder } from '@/domain/types';
+import type { TrackOrder } from '@/domain/types';
 import {
   orderTrack,
   pickListsByOrder,
@@ -80,7 +80,7 @@ function usePickListsSince(): string | null {
 }
 
 /** The track for one order. `lists` null = its pick lists are not known. */
-export function trackOf(o: TeamOrder, lists: PickList[] | null, pickListsSince?: string | null): OrderTrack {
+export function trackOf(o: TrackOrder, lists: PickList[] | null, pickListsSince?: string | null): OrderTrack {
   return orderTrack({
     placedOn: o.placedOn,
     deliveryDate: o.deliveryDate,
@@ -190,7 +190,7 @@ function NextStep({ track, rep }: { track: OrderTrack; rep?: string }) {
 }
 
 /** Under an order row or card: which SAP, the five stages, the next step. */
-export function OrderTrackLine({ order, lists }: { order: TeamOrder; lists: PickList[] | null }) {
+export function OrderTrackLine({ order, lists }: { order: TrackOrder; lists: PickList[] | null }) {
   const track = trackOf(order, lists, usePickListsSince());
   return (
     <div className="otrack" onClick={(e) => e.stopPropagation()} role="presentation">
@@ -207,7 +207,7 @@ export function OrderTrackLine({ order, lists }: { order: TeamOrder; lists: Pick
 }
 
 /** On an order's own page: every stage with what its field says. */
-export function OrderTrackPanel({ order, lists }: { order: TeamOrder; lists: PickList[] | null }) {
+export function OrderTrackPanel({ order, lists }: { order: TrackOrder; lists: PickList[] | null }) {
   const track = trackOf(order, lists, usePickListsSince());
   const who = responsibleText(track.action.who, order.rep);
   return (

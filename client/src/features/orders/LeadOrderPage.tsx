@@ -69,7 +69,7 @@ export function LeadOrderPage() {
     };
   }, [leadOrderId, tick]);
 
-  const blocked = gaps ? gaps.gstin || gaps.address || gaps.route : false;
+  const blocked = gaps ? gaps.address || gaps.route : false;
   const decided = order ? leadOrderApproved(order.status) : false;
 
   /*
@@ -163,7 +163,6 @@ export function LeadOrderPage() {
             <div style={{ marginBottom: 14 }}>
               <Alert tone="danger" title="Cannot approve yet · missing on the lead">
                 <ul className="lead__gaps">
-                  {gaps.gstin && <li>GST number</li>}
                   {gaps.address && <li>Address</li>}
                   {gaps.route && <li>Sales route</li>}
                 </ul>

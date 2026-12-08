@@ -1149,7 +1149,7 @@ class _OrderScreenState extends State<OrderScreen> {
         // Said before the rep starts typing, not after they have built the
         // order. It does not block: the order is still worth taking, and the
         // rep may well be standing in front of the person who can supply the
-        // GST number.
+        // address.
         if (_leadMissing.isNotEmpty)
           Container(
             width: double.infinity,

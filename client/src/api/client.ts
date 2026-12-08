@@ -97,7 +97,10 @@ import {
 } from '@/domain/trips';
 import { allItemsReady, firstStage, isTerminalStage } from '@/domain/processStages';
 import { round2 } from '@/domain/productRules';
-import { unitRateFor } from '@/domain/solutionLine';
+import { unitRateFor, weightUnit } from '@/domain/solutionLine';
+import { packsText } from '@/domain/accountantView';
+import type { PlantLine, PlantOrder } from '@/domain/plantBoard';
+import { addDays, isoDate } from '@/domain/weeks';
 
 import { frappeNow, noteServerDate, serverNow } from '@/domain/serverClock';
 import { getOrderRoute } from './paymentCommitments';
@@ -3911,15 +3914,20 @@ async function getLeadOrder(id: string): Promise<LeadOrder> {
   return toLeadOrder(doc, items);
 }
 
-/** The three fields a lead must have before it can become a customer. */
+/**
+ * The fields a lead must have before it can become a customer.
+ *
+ * No GST number (the user, 3 Dec 2026): unregistered shops are invoiced B2C
+ * and need none, and requiring one stranded their orders at approval. Same
+ * rule as the phone's `missingLeadDetails`.
+ */
 export interface LeadGaps {
-  gstin: boolean;
   address: boolean;
   route: boolean;
 }
 
 export function missingCount(g: LeadGaps): number {
-  return Number(g.gstin) + Number(g.address) + Number(g.route);
+  return Number(g.address) + Number(g.route);
 }
 
 /**
@@ -3932,7 +3940,6 @@ export function missingCount(g: LeadGaps): number {
 async function checkLeadGaps(leadId: string): Promise<LeadGaps> {
   const lead = await getDoc<Record<string, unknown>>(DOCTYPE.lead, leadId);
   return {
-    gstin: !isLinkSet(str(lead[LEAD_FIELD.gstin])),
     address: !isLinkSet(str(lead[LEAD_FIELD.address])),
     route: !isLinkSet(str(lead[LEAD_FIELD.route])),
   };
@@ -3963,9 +3970,8 @@ async function approveLeadOrder(input: {
   const lo = await getLeadOrder(input.leadOrderId);
 
   const gaps = await checkLeadGaps(lo.lead);
-  if (gaps.gstin || gaps.address || gaps.route) {
+  if (gaps.address || gaps.route) {
     const missing = [
-      gaps.gstin ? 'GST number' : null,
       gaps.address ? 'address' : null,
       gaps.route ? 'sales route' : null,
     ].filter(Boolean);
@@ -4073,6 +4079,27 @@ async function listCombinedOrders(input: { from?: string; to?: string } = {}): P
 
 // -------------------------------------------------------------- production ---
 
+/** The stage track's fields for a production row. Picked one by one: no customer. */
+function trackFieldsOf(r: Record<string, unknown>): ProductionOrderRow['track'] {
+  const t = toTeamOrder(r);
+  return {
+    rep: t.rep,
+    placedOn: t.placedOn,
+    deliveryDate: t.deliveryDate,
+    poStatus: t.poStatus,
+    gmApprovedBy: t.gmApprovedBy,
+    gmApprovedOn: t.gmApprovedOn,
+    mtSalesOrder: t.mtSalesOrder,
+    mtSyncError: t.mtSyncError,
+    mtInvoice: t.mtInvoice,
+    sapSalesOrder: t.sapSalesOrder,
+    sapSalesOrderStatus: t.sapSalesOrderStatus,
+    sapOrderStatus: t.sapOrderStatus,
+    sapInvoice: t.sapInvoice,
+    sapSyncError: t.sapSyncError,
+  };
+}
+
 /** What the sync wrote back about the order, in `SapOrderState`'s shape. */
 function sapOf(r: Record<string, unknown>): ProductionOrderRow['sap'] {
   return {
@@ -4081,22 +4108,23 @@ function sapOf(r: Record<string, unknown>): ProductionOrderRow['sap'] {
     invoice: str(r[SALES_ORDER_FIELD.sapInvoice]),
     invoiceDate: (str(r[SALES_ORDER_FIELD.sapInvoiceDate]) ?? '').slice(0, 10) || undefined,
     syncedAt: str(r[SALES_ORDER_FIELD.sapSyncedAt]),
+    mtSalesOrder: notNull(str(r[SALES_ORDER_FIELD.mtSalesOrder])),
+    mtInvoice: notNull(str(r[SALES_ORDER_FIELD.mtInvoice])),
+    orderStatus: notNull(str(r[SALES_ORDER_FIELD.sapOrderStatus])),
   };
 }
 
 /**
- * The production queue: every order SAP has, cancelled ones included.
+ * The production queue: every APPROVED order, from the moment of approval
+ * whether or not SAP has it yet (7 December 2026 — the user, earliest
+ * delivery first; see `domain/productionQueue.ts`). ERPNext-cancelled
+ * documents are left out. From 24 September 2026 until then it listed only
+ * orders SAP had.
  *
- * Until 24 September 2026 this listed every order at `PO Approved - Ready for
- * SAP`, whether or not SAP had ever received it, and six of the seven rows on
- * the floor's screen that day were sync-test orders. It lists what SAP holds
- * now — the sales-order number the sync writes back — so an order appears the
- * moment it reaches SAP and not before. An order SAP cancels stays, and the
- * screen marks it; see `domain/productionQueue.ts`.
- *
- * `since` bounds the read to recent orders (the screen offers 13 weeks) so the
- * queue does not grow for ever. It is a coarse bound, a day either way does
- * not matter; the week itself is picked on the server's clock by the screen.
+ * `since` bounds the read to recently raised orders (13 weeks) so the queue
+ * does not grow for ever. It is a coarse bound, a day either way does not
+ * matter. The screen does the ordering; the read asks for delivery date
+ * ascending only so a partial page is still the urgent end.
  *
  * The customer is read only to find the route, and dropped: production sees
  * the order and the rep, never the customer (26 Sep 2026 — see
@@ -4106,7 +4134,10 @@ async function listProductionQueue(
   unit?: string,
   since?: string,
 ): Promise<ProductionOrderRow[]> {
-  const filters: Filter[] = [[SALES_ORDER_FIELD.sapSalesOrder, 'is', 'set']];
+  const filters: Filter[] = [
+    [SALES_ORDER_FIELD.poStatus, '=', PO_STATUS.approved],
+    ['docstatus', '!=', 2],
+  ];
   if (unit) filters.push([SALES_ORDER_FIELD.unit, '=', unit]);
   if (since) filters.push([SALES_ORDER_FIELD.placedOn, '>=', since]);
 
@@ -4136,6 +4167,7 @@ async function listProductionQueue(
       route: isLinkSet(route) ? (route as string) : 'No route set',
       rep: str(r[SALES_ORDER_FIELD.rep]) ?? '',
       unit: str(r[SALES_ORDER_FIELD.unit]),
+      poStatus: str(r[SALES_ORDER_FIELD.poStatus]) ?? '',
       placedOn: (str(r[SALES_ORDER_FIELD.placedOn]) ?? '').slice(0, 10),
       deliveryDate: (str(r[SALES_ORDER_FIELD.deliveryDate]) ?? '').slice(0, 10) || undefined,
       originalDeliveryDate:
@@ -4148,6 +4180,94 @@ async function listProductionQueue(
       editCount: Number(r[SALES_ORDER_FIELD.editCount]) || 0,
       combinedOrder: str(r[SALES_ORDER_FIELD.combinedOrder]),
       sap: sapOf(r),
+      track: trackFieldsOf(r),
+    };
+  });
+}
+
+/**
+ * Lines already read for the plant screen, by `order|modified`. The screen
+ * re-reads every minute; an order's lines are fetched again only when the
+ * order itself has changed, so a quiet minute costs one list request.
+ */
+const plantLineCache = new Map<string, PlantLine[]>();
+
+function toPlantLine(l: OrderLine): PlantLine {
+  const unit = weightUnit(l.category);
+  return {
+    itemName: l.itemName,
+    packs: packsText({ rolls: l.rolls || l.qty, qty: l.qty, category: l.category }, l.totalWeight),
+    weight: l.totalWeight,
+    unit,
+    packingNote: l.packingNote,
+  };
+}
+
+/**
+ * The plant screen (3 Dec 2026): every APPROVED order, from the moment of
+ * approval whether or not SAP has it yet, with its lines. Bounded to orders
+ * raised in the last 120 days; ERPNext-cancelled documents are left out.
+ * Unlike the queue, the customer's name is kept: the plant screen shows it
+ * (the user, 3 Dec 2026).
+ */
+async function listPlantBoard(unit?: string): Promise<PlantOrder[]> {
+  const since = isoDate(addDays(serverNow(), -120));
+  const filters: Filter[] = [
+    [SALES_ORDER_FIELD.poStatus, '=', PO_STATUS.approved],
+    ['docstatus', '!=', 2],
+    [SALES_ORDER_FIELD.placedOn, '>=', since],
+  ];
+  if (unit) filters.push([SALES_ORDER_FIELD.unit, '=', unit]);
+
+  const rows = await listDocs<Record<string, unknown>>(DOCTYPE.salesOrder, {
+    fields: ['name', 'modified', ...Object.values(SALES_ORDER_FIELD)],
+    filters,
+    orderBy: `${SALES_ORDER_FIELD.deliveryDate} asc`,
+    limit: 0,
+  });
+
+  const parties = await listSalesCustomers().catch(() => []);
+  const routeOf = new Map(parties.map((c) => [c.id, c.route]));
+
+  // Lines for orders not read before, or changed since; six at a time.
+  const keyOf = (r: Record<string, unknown>) => `${String(r.name)}|${String(r.modified ?? '')}`;
+  const missing = rows.filter((r) => !plantLineCache.has(keyOf(r)));
+  for (let i = 0; i < missing.length; i += 6) {
+    await Promise.all(
+      missing.slice(i, i + 6).map(async (r) => {
+        try {
+          const doc = await getDoc<Record<string, unknown>>(DOCTYPE.salesOrder, String(r.name));
+          const items = Array.isArray(doc.items) ? (doc.items as Record<string, unknown>[]) : [];
+          plantLineCache.set(keyOf(r), items.map(toOrderLine).map(toPlantLine));
+        } catch {
+          // Left out of the cache: the order shows "items not read" and is tried again next minute.
+        }
+      }),
+    );
+  }
+
+  return rows.map((r) => {
+    const customer = str(r[SALES_ORDER_FIELD.customer]) ?? '';
+    const route = routeOf.get(customer);
+    return {
+      id: String(r.name),
+      customerName: notNull(str(r[SALES_ORDER_FIELD.customerName])) ?? customer,
+      rep: str(r[SALES_ORDER_FIELD.rep]) ?? '',
+      route: isLinkSet(route) ? (route as string) : 'No route set',
+      unit: str(r[SALES_ORDER_FIELD.unit]),
+      placedOn: (str(r[SALES_ORDER_FIELD.placedOn]) ?? '').slice(0, 10),
+      deliveryDate: (str(r[SALES_ORDER_FIELD.deliveryDate]) ?? '').slice(0, 10) || undefined,
+      poStatus: str(r[SALES_ORDER_FIELD.poStatus]) ?? '',
+      mtSalesOrder: notNull(str(r[SALES_ORDER_FIELD.mtSalesOrder])),
+      sapSalesOrder: notNull(str(r[SALES_ORDER_FIELD.sapSalesOrder])),
+      sapSalesOrderStatus: notNull(str(r[SALES_ORDER_FIELD.sapSalesOrderStatus])),
+      sapOrderStatus: notNull(str(r[SALES_ORDER_FIELD.sapOrderStatus])),
+      sapInvoice: notNull(str(r[SALES_ORDER_FIELD.sapInvoice])),
+      mtInvoice: notNull(str(r[SALES_ORDER_FIELD.mtInvoice])),
+      sapSyncError: notNull(str(r[SALES_ORDER_FIELD.sapSyncError])),
+      mtSyncError: notNull(str(r[SALES_ORDER_FIELD.mtSyncError])),
+      changedAfterApproval: Number(r[SALES_ORDER_FIELD.changedAfterApproval]) === 1,
+      lines: plantLineCache.get(keyOf(r)) ?? null,
     };
   });
 }
@@ -4167,6 +4287,7 @@ async function getOrderForProduction(
     route: isLinkSet(route) ? (route as string) : 'No route set',
     rep: str(doc[SALES_ORDER_FIELD.rep]) ?? '',
     unit: str(doc[SALES_ORDER_FIELD.unit]),
+    poStatus: str(doc[SALES_ORDER_FIELD.poStatus]) ?? '',
     placedOn: (str(doc[SALES_ORDER_FIELD.placedOn]) ?? '').slice(0, 10),
     deliveryDate: (str(doc[SALES_ORDER_FIELD.deliveryDate]) ?? '').slice(0, 10) || undefined,
     originalDeliveryDate:
@@ -4179,6 +4300,7 @@ async function getOrderForProduction(
     editCount: Number(doc[SALES_ORDER_FIELD.editCount]) || 0,
     combinedOrder: str(doc[SALES_ORDER_FIELD.combinedOrder]),
     sap: sapOf(doc),
+    track: trackFieldsOf(doc),
     lines: items.map(toOrderLine),
   };
 }
@@ -6359,6 +6481,7 @@ export const Api = {
 
   production: {
     listQueue: listProductionQueue,
+    listPlantBoard,
     getOrder: getOrderForProduction,
     moveDeliveryDate,
     acknowledgeChange: acknowledgeProductionChange,
