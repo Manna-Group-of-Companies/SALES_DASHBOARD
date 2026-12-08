@@ -32,6 +32,7 @@ import { sapNumbers } from '@/domain/plantBoard';
 import {
   inProductionQueue,
   inQueueView,
+  queueGroups,
   queueOverdue,
   queueState,
   sortQueue,
@@ -55,6 +56,7 @@ import '@/components/layout/layout.css';
 import '@/features/hr/attendance.css';
 import '@/components/common/status.css';
 import '@/features/orders/orders.css';
+import './productionQueue.css';
 
 /** How far back the read goes, by the day the order was raised. */
 const WEEKS = 13;
@@ -165,6 +167,9 @@ export function ProductionQueuePage() {
     return list;
   }, [all, view, query]);
 
+  /** What is shown, under one heading per delivery day. */
+  const groups = useMemo(() => queueGroups(shown, today), [shown, today]);
+
   const pickLists = usePickListsByOrder(
     useMemo(() => all.map((x) => x.id), [all]),
     tick,
@@ -235,92 +240,105 @@ export function ProductionQueuePage() {
       )}
 
       {!loading && shown.length > 0 && (
-        <div className="orders__list">
-          {shown.map(({ r, state: s }) => {
-            const sap = sapNumbers({ mtSalesOrder: r.sap.mtSalesOrder, sapSalesOrder: r.sap.salesOrder });
-            const late = queueOverdue(s, r.deliveryDate, today);
-            // Before SAP, say exactly whose approval it waits on.
-            const label = s === 'to_approve' ? statusPill(r.poStatus).text : QUEUE_STATE_LABEL[s].toUpperCase();
-            return (
-            <div
-              key={r.id}
-              className="ordrow"
-              role="button"
-              tabIndex={0}
-              // A cancelled order stays readable but steps back, so the live
-              // work is what the eye lands on.
-              style={s === 'cancelled' || s === 'rejected' ? { opacity: 0.72 } : undefined}
-              onClick={() => navigate(`/production/${r.id}`)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' || e.key === ' ') {
-                  e.preventDefault();
-                  navigate(`/production/${r.id}`);
-                }
-              }}
-            >
-              <div className="ordrow__top">
-                <span className="ordrow__party">
-                  <span style={s === 'cancelled' ? { textDecoration: 'line-through' } : undefined}>
-                    {sap ? (
-                      <>
-                        SAP order <span className="mono">{sap}</span>
-                      </>
-                    ) : (
-                      <span className="mono">{r.id}</span>
-                    )}
-                  </span>
-                  {(s === 'in_sap' || s === 'approved') && r.changedAfterApproval && (
-                    <Badge tone="danger">CHANGED</Badge>
-                  )}
+        <div className="pq">
+          {groups.map((g) => (
+            <section key={g.key} className={`pq__group is-${g.kind}`}>
+              <h2 className="pq__ghead">
+                <span className="pq__gtitle">{g.title}</span>
+                {g.date && <span className="pq__gdate">{g.date}</span>}
+                <span className="pq__gcount">
+                  {g.rows.length} {g.rows.length === 1 ? 'order' : 'orders'}
                 </span>
-                <b className="num">{money(r.total, 0)}</b>
-              </div>
+              </h2>
 
-              <div className="ordrow__meta">
-                {r.rep ? (
-                  <>
-                    Sold by <b>{r.rep}</b>
-                  </>
-                ) : (
-                  <span className="dim">No rep</span>
-                )}{' '}
-                · <span className={r.route === 'No route set' ? 'dim' : ''}>{r.route}</span> ·{' '}
-                <span className="mono">{r.id}</span> · Raised {formatDate(r.placedOn)}
-              </div>
-              <div className="ordrow__meta">
-                <b>Deliver by {r.deliveryDate ? formatDate(r.deliveryDate) : 'not set'}</b>
-                {late && (
-                  <>
-                    {' '}
-                    <Badge tone="danger">OVERDUE</Badge>
-                  </>
-                )}
-                {r.productionFinishDate ? ` · est. finish ${formatDate(r.productionFinishDate)}` : ''}
-                {/*
-                  How often the rep has changed this order. The floor is
-                  building to whatever it says now, and an order rewritten
-                  several times is worth checking the spec on rather than
-                  trusting from memory. Silent at zero, which is most orders.
-                */}
-                {r.editCount > 0 &&
-                  ` · edited ${r.editCount} ${r.editCount === 1 ? 'time' : 'times'}`}
-              </div>
+              <div className="orders__list">
+                {g.rows.map(({ r, state: s }) => {
+                  const sap = sapNumbers({ mtSalesOrder: r.sap.mtSalesOrder, sapSalesOrder: r.sap.salesOrder });
+                  const late = queueOverdue(s, r.deliveryDate, today);
+                  // Before SAP, say exactly whose approval it waits on.
+                  const label =
+                    s === 'to_approve' ? statusPill(r.poStatus).text : QUEUE_STATE_LABEL[s].toUpperCase();
+                  const open = () => navigate(`/production/${r.id}`);
+                  return (
+                    <div
+                      key={r.id}
+                      // A cancelled order stays readable but steps back, so the
+                      // live work is what the eye lands on.
+                      className={`ordrow pq__row${s === 'cancelled' || s === 'rejected' ? ' is-off' : ''}${late ? ' is-late' : ''}`}
+                      role="button"
+                      tabIndex={0}
+                      onClick={open}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault();
+                          open();
+                        }
+                      }}
+                    >
+                      <div className="ordrow__top">
+                        <span className="ordrow__party">
+                          <span className={s === 'cancelled' ? 'pq__struck' : undefined}>
+                            {sap ? (
+                              <>
+                                SAP order <span className="mono">{sap}</span>
+                              </>
+                            ) : (
+                              <span className="mono">{r.id}</span>
+                            )}
+                          </span>
+                          <Badge tone={STATE_TONE[s]}>{label}</Badge>
+                          {(s === 'in_sap' || s === 'approved') && r.changedAfterApproval && (
+                            <Badge tone="danger">CHANGED</Badge>
+                          )}
+                        </span>
+                        <b className="num">{money(r.total, 0)}</b>
+                      </div>
 
-              <div className="ordrow__status">
-                <Badge tone={STATE_TONE[s]}>{label}</Badge>
-                {s === 'dispatched' && r.sap.invoice && (
-                  <span className="small">
-                    Invoice <b className="mono">{r.sap.invoice}</b>
-                    {r.sap.invoiceDate ? ` · ${formatDate(r.sap.invoiceDate)}` : ''}
-                  </span>
-                )}
-              </div>
+                      <div className="ordrow__meta">
+                        {r.rep ? (
+                          <>
+                            Sold by <b>{r.rep}</b>
+                          </>
+                        ) : (
+                          <span className="dim">No rep</span>
+                        )}{' '}
+                        · <span className={r.route === 'No route set' ? 'dim' : ''}>{r.route}</span> ·{' '}
+                        <span className="mono">{r.id}</span> · Raised {formatDate(r.placedOn)}
+                      </div>
 
-              {/* Manager, GM, SAP, pick list, invoice — and who the next step waits on. */}
-              <OrderTrackLine order={r.track} lists={pickLists[r.id] ?? null} />
-            </div>
-            );
-          })}
+                      <div className="pq__due">
+                        <span className={`pq__date${late ? ' is-late' : ''}`}>
+                          Deliver by {r.deliveryDate ? formatDate(r.deliveryDate) : 'not set'}
+                        </span>
+                        {late && <Badge tone="danger">OVERDUE</Badge>}
+                        <span className="pq__extra">
+                          {r.productionFinishDate ? `est. finish ${formatDate(r.productionFinishDate)}` : ''}
+                          {r.productionFinishDate && r.editCount > 0 ? ' · ' : ''}
+                          {/*
+                            How often the rep has changed this order. The floor
+                            is building to whatever it says now, and an order
+                            rewritten several times is worth checking the spec
+                            on rather than trusting from memory. Silent at
+                            zero, which is most orders.
+                          */}
+                          {r.editCount > 0 && `edited ${r.editCount} ${r.editCount === 1 ? 'time' : 'times'}`}
+                        </span>
+                        {s === 'dispatched' && r.sap.invoice && (
+                          <span className="pq__extra">
+                            Invoice <b className="mono">{r.sap.invoice}</b>
+                            {r.sap.invoiceDate ? ` · ${formatDate(r.sap.invoiceDate)}` : ''}
+                          </span>
+                        )}
+                      </div>
+
+                      {/* Manager, GM, SAP, pick list, invoice — and who the next step waits on. */}
+                      <OrderTrackLine order={r.track} lists={pickLists[r.id] ?? null} />
+                    </div>
+                  );
+                })}
+              </div>
+            </section>
+          ))}
         </div>
       )}
     </div>

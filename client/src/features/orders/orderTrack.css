@@ -28,6 +28,15 @@
 }
 
 .otrack__step {
+  /*
+   * Holds the step's `.sr-only` label. That label is absolutely positioned,
+   * and with no positioned ancestor it was laid out against the page itself,
+   * not the scrolling content column: every order row added its own height to
+   * the DOCUMENT, so on a long list the whole app shell (sidebar and header
+   * included) could be scrolled off the top once the list reached its end
+   * (seen on /production, 8 Dec 2026).
+   */
+  position: relative;
   display: inline-flex;
   align-items: center;
   gap: 4px;

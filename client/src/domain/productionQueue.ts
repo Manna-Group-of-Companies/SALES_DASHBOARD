@@ -33,6 +33,7 @@
 
 import { PO_STATUS } from './orderStatus';
 import { cancelledInSap } from './sapOrderState';
+import { addDays, fromIso, isoDate } from './weeks';
 
 export type QueueState = 'to_approve' | 'approved' | 'in_sap' | 'dispatched' | 'cancelled' | 'rejected';
 
@@ -154,4 +155,51 @@ export function sortQueue<T extends QueueSortRow>(rows: T[]): T[] {
     }
     return cmp(ymd(a.placedOn), ymd(b.placedOn)) || cmp(a.id, b.id);
   });
+}
+
+// ----------------------------------------------------------- day groups ---
+
+export type QueueGroupKind = 'overdue' | 'today' | 'day' | 'none' | 'finished';
+
+export interface QueueGroup<T> {
+  /** 'overdue', 'none', 'finished', or the `yyyy-mm-dd` of the day. */
+  key: string;
+  kind: QueueGroupKind;
+  /** "Overdue", "Today", "Tomorrow", "Thu 10 Dec", "No delivery date", "Dispatched and cancelled". */
+  title: string;
+  /** "Tue 8 Dec" beside Today and Tomorrow; '' otherwise. */
+  date: string;
+  rows: T[];
+}
+
+const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const dayLabel = (iso: string): string => {
+  const d = fromIso(iso);
+  return `${DAYS[d.getDay()]} ${d.getDate()} ${MONTHS[d.getMonth()]}`;
+};
+
+/**
+ * The queue under one heading per delivery day, in `sortQueue`'s order:
+ * Overdue, Today, Tomorrow, each later day, No delivery date, and last the
+ * finished orders together. `today` is the server's day; while it is not
+ * known ('') nothing is called overdue, today or tomorrow.
+ */
+export function queueGroups<T extends QueueSortRow>(rows: T[], today: string): QueueGroup<T>[] {
+  const tomorrow = today ? isoDate(addDays(fromIso(today), 1)) : '';
+  const out: QueueGroup<T>[] = [];
+  for (const row of sortQueue(rows)) {
+    const d = ymd(row.deliveryDate);
+    let g: Omit<QueueGroup<T>, 'rows'>;
+    if (!queueOpen(row.state)) g = { key: 'finished', kind: 'finished', title: 'Dispatched and cancelled', date: '' };
+    else if (!d) g = { key: 'none', kind: 'none', title: 'No delivery date', date: '' };
+    else if (today && d < today) g = { key: 'overdue', kind: 'overdue', title: 'Overdue', date: '' };
+    else if (d === today) g = { key: d, kind: 'today', title: 'Today', date: dayLabel(d) };
+    else if (d === tomorrow) g = { key: d, kind: 'day', title: 'Tomorrow', date: dayLabel(d) };
+    else g = { key: d, kind: 'day', title: dayLabel(d), date: '' };
+    const last = out[out.length - 1];
+    if (last && last.key === g.key) last.rows.push(row);
+    else out.push({ ...g, rows: [row] });
+  }
+  return out;
 }
