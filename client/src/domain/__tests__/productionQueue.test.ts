@@ -6,7 +6,7 @@
  */
 
 import { describe, expect, it } from 'vitest';
-import { inProductionQueue, inQueueView, queueOpen, queueOverdue, queueState, sortQueue, type QueueState } from '../productionQueue';
+import { inProductionQueue, inQueueView, queueGroups, queueOpen, queueOverdue, queueState, sortQueue, type QueueState } from '../productionQueue';
 
 const APPROVED = 'PO Approved - Ready for SAP';
 
@@ -130,5 +130,45 @@ describe('the order of the queue', () => {
       row('D2', '2026-12-02', 'cancelled'),
     ];
     expect(ids(sortQueue(rows))).toEqual(['X', 'D2', 'D1']);
+  });
+});
+
+describe('the queue under delivery-day headings', () => {
+  const row = (id: string, deliveryDate: string | undefined, state: QueueState) => ({
+    id,
+    deliveryDate,
+    state,
+    placedOn: '2026-12-01',
+  });
+  const TODAY = '2026-12-08';
+
+  it('overdue, today, tomorrow, later days, undated, then the finished', () => {
+    const groups = queueGroups(
+      [
+        row('F', '2026-12-09', 'dispatched'),
+        row('N', undefined, 'in_sap'),
+        row('L', '2026-12-10', 'in_sap'),
+        row('T2', '2026-12-08', 'approved'),
+        row('O2', '2026-12-05', 'in_sap'),
+        row('M', '2026-12-09', 'in_sap'),
+        row('O1', '2026-12-01', 'in_sap'),
+        row('T1', '2026-12-08', 'in_sap'),
+      ],
+      TODAY,
+    );
+    expect(groups.map((g) => [g.title, g.date, g.rows.map((r) => r.id)])).toEqual([
+      ['Overdue', '', ['O1', 'O2']],
+      ['Today', 'Tue 8 Dec', ['T1', 'T2']],
+      ['Tomorrow', 'Wed 9 Dec', ['M']],
+      ['Thu 10 Dec', '', ['L']],
+      ['No delivery date', '', ['N']],
+      ['Dispatched and cancelled', '', ['F']],
+    ]);
+    expect(groups.map((g) => g.kind)).toEqual(['overdue', 'today', 'day', 'day', 'none', 'finished']);
+  });
+
+  it('with the day not yet known, nothing is called overdue or today', () => {
+    const groups = queueGroups([row('A', '2026-12-01', 'in_sap'), row('B', '2026-12-08', 'in_sap')], '');
+    expect(groups.map((g) => g.title)).toEqual(['Tue 1 Dec', 'Tue 8 Dec']);
   });
 });
