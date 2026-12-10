@@ -47,6 +47,9 @@
 :root[data-theme='dark'] .login__logo--ink,
 :root:not([data-theme='dark']) .login__logo--white { display: none !important; }
 .login__title { font-size: 24px; font-weight: 700; letter-spacing: -0.02em; }
+.login__legal { text-align: center; font-size: 13px; }
+.login__legal a { color: var(--text-3); text-decoration: underline; text-underline-offset: 3px; }
+.login__legal a:hover { color: var(--text-2); }
 
 @media (max-width: 860px) {
   .login { grid-template-columns: 1fr; }

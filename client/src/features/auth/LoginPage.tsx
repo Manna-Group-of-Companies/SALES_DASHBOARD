@@ -75,6 +75,13 @@ export function LoginPage() {
             </Button>
           </form>
         </Card>
+
+        {/* A plain link, not a <Link>: the policy is a static file
+            (public/privacy-policy.html) that sits outside the router, so it
+            opens for someone who is not signed in. */}
+        <p className="login__legal">
+          <a href="/privacy-policy">Privacy policy</a>
+        </p>
       </div>
     </div>
   );

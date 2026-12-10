@@ -59,6 +59,7 @@ GitHub Pages has no proxy. Cloudflare Pages does, via Functions.
 | `functions/files/[[path]].js` | proxies `/files/*` — public attachments |
 | `functions/_proxy.js` | the shared proxy; strips `Domain=` from `Set-Cookie` |
 | `public/_redirects` | SPA fallback so deep links and refresh work |
+| `public/privacy-policy.html` | the privacy policy, served **without a login** at `/privacy-policy` — the address in the App Store listing |
 | `.env.production` | **turns the mock data off** |
 
 `.env.production` is not optional. `USE_MOCK` defaults to `true` in

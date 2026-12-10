@@ -1,0 +1,708 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Privacy Policy — Manna Field Sales</title>
+<meta name="description" content="What the Manna Field Sales app and the Manna sales dashboard collect, why, who sees it, and the choices you have.">
+<link rel="icon" type="image/svg+xml" href="/favicon.svg">
+<meta name="theme-color" content="#2b2b2e">
+
+<!--
+  The privacy policy App Store Connect asks for (App Information > Privacy
+  Policy URL), served at /privacy-policy.
+
+  A plain file and not a React route, on purpose:
+    - App Review and the store's own URL check fetch this without a login and
+      without running the bundle. A route inside the app is behind
+      `<Route path="*" → /login>` for anyone signed out.
+    - Cloudflare Pages serves public/privacy-policy.html at the extensionless
+      path and matches it before the SPA fallback in _redirects, the same way
+      /hr-snapshot is served.
+
+  It loads nothing from anywhere else — no fonts, no scripts, no images — so
+  the page that describes what is collected collects nothing itself.
+
+  EVERY STATEMENT HERE IS A CLAIM ABOUT WHAT app/ AND client/ DO. If the app
+  starts asking for a new permission, sending data to a new service, or
+  recording location at a new moment, this page changes in the same commit,
+  and so do the App Privacy answers in App Store Connect.
+-->
+
+<!-- The dashboard's light/dark choice; key and logic mirror client/index.html. -->
+<script>
+  try {
+    if (localStorage.getItem('manna.theme') === 'dark') {
+      document.documentElement.dataset.theme = 'dark';
+    }
+  } catch (e) {}
+</script>
+
+<style>
+  *, *::before, *::after { box-sizing: border-box; }
+
+  /* Tokens lifted from src/styles/global.css so this reads as part of the site. */
+  :root {
+    --bg: #f5f5f6;
+    --surface: #ffffff;
+    --surface-2: #fafafa;
+    --border: #e4e4e7;
+    --border-strong: #cfcfd4;
+    --text: #1f1f22;
+    --text-2: #5a5a62;
+    --text-3: #6f6f78;
+    --accent: #f46a21;
+    --accent-text: #b84a0c;
+    --accent-soft: #fff1e8;
+    --accent-border: #fbcfb3;
+    --chrome: #2b2b2e;
+    --chrome-text: #ffffff;
+    --chrome-text-2: #b9b9c0;
+    --font: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+  }
+  :root[data-theme='dark'] {
+    --bg: #121214;
+    --surface: #1b1b1e;
+    --surface-2: #202024;
+    --border: #303035;
+    --border-strong: #45454b;
+    --text: #ededef;
+    --text-2: #a8a8b0;
+    --text-3: #8d8d96;
+    --accent: #ff7a33;
+    --accent-text: #ff9a5c;
+    --accent-soft: #2a1b0f;
+    --accent-border: #6b3a1a;
+    --chrome: #1b1b1e;
+  }
+
+  html { -webkit-text-size-adjust: 100%; scroll-behavior: smooth; }
+  @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--font);
+    font-size: 16px;
+    line-height: 1.65;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  a { color: var(--accent-text); text-underline-offset: 3px; }
+  a:hover { text-decoration-thickness: 2px; }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: 3px; }
+
+  /* Charcoal bar with the orange band along its foot — the login page's hero, flattened. */
+  .bar {
+    background: var(--chrome);
+    border-bottom: 4px solid var(--accent);
+  }
+  .bar__in {
+    max-width: 880px;
+    margin: 0 auto;
+    padding: 14px 24px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+  }
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    color: var(--chrome-text);
+    text-decoration: none;
+    font-weight: 700;
+    letter-spacing: -0.01em;
+  }
+  .brand svg { width: 32px; height: 32px; flex: none; }
+  .brand small {
+    display: block;
+    color: var(--chrome-text-2);
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.16em;
+    text-transform: uppercase;
+  }
+  .bar__link {
+    color: var(--chrome-text-2);
+    font-size: 14px;
+    white-space: nowrap;
+    text-decoration: none;
+  }
+  .bar__link:hover { color: var(--chrome-text); text-decoration: underline; }
+
+  main {
+    max-width: 880px;
+    margin: 0 auto;
+    padding: 0 24px 72px;
+  }
+
+  .head { padding: 56px 0 28px; }
+  .eyebrow {
+    margin: 0 0 10px;
+    color: var(--accent-text);
+    font-size: 13px;
+    font-weight: 600;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+  }
+  h1 {
+    margin: 0;
+    font-size: clamp(34px, 6vw, 48px);
+    line-height: 1.08;
+    letter-spacing: -0.03em;
+    font-weight: 700;
+  }
+  .head__meta { margin: 16px 0 0; color: var(--text-2); font-size: 15px; }
+  .head__meta strong { color: var(--text); font-weight: 600; }
+
+  /* The four things a reader is actually looking for, before the long form. */
+  .short {
+    margin: 8px 0 0;
+    padding: 22px 24px;
+    background: var(--accent-soft);
+    border: 1px solid var(--accent-border);
+    border-radius: 12px;
+  }
+  .short h2 {
+    margin: 0 0 10px;
+    font-size: 13px;
+    font-weight: 700;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    color: var(--accent-text);
+  }
+  .short ul { margin: 0; padding-left: 20px; }
+  .short li { margin: 6px 0; }
+
+  .toc { margin: 36px 0 0; padding: 0; }
+  .toc h2 {
+    margin: 0 0 10px;
+    font-size: 13px;
+    font-weight: 700;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    color: var(--text-3);
+  }
+  .toc ol {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    counter-reset: toc;
+    columns: 2;
+    column-gap: 32px;
+  }
+  .toc li { counter-increment: toc; break-inside: avoid; padding: 4px 0; }
+  .toc li::before {
+    content: counter(toc, decimal-leading-zero);
+    display: inline-block;
+    width: 2.2em;
+    color: var(--text-3);
+    font-size: 13px;
+    font-variant-numeric: tabular-nums;
+  }
+  .toc a { color: var(--text); text-decoration: none; }
+  .toc a:hover { color: var(--accent-text); text-decoration: underline; }
+
+  article { counter-reset: sec; }
+  section {
+    counter-increment: sec;
+    margin-top: 44px;
+    padding-top: 28px;
+    border-top: 1px solid var(--border);
+    scroll-margin-top: 16px;
+  }
+  section > h2 {
+    margin: 0 0 12px;
+    font-size: 24px;
+    line-height: 1.25;
+    letter-spacing: -0.02em;
+    font-weight: 700;
+  }
+  section > h2::before {
+    content: counter(sec, decimal-leading-zero);
+    display: block;
+    margin-bottom: 4px;
+    color: var(--accent-text);
+    font-size: 13px;
+    font-weight: 700;
+    letter-spacing: 0.1em;
+    font-variant-numeric: tabular-nums;
+  }
+  h3 { margin: 24px 0 6px; font-size: 17px; font-weight: 600; letter-spacing: -0.01em; }
+  p { margin: 0 0 14px; max-width: 68ch; }
+  section ul { margin: 0 0 14px; padding-left: 22px; max-width: 68ch; }
+  section li { margin: 7px 0; }
+  section li::marker { color: var(--text-3); }
+  strong { font-weight: 600; }
+
+  /* What / when / why. A real table on a wide screen, stacked cards on a phone. */
+  .data {
+    width: 100%;
+    margin: 18px 0 8px;
+    border-collapse: collapse;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    overflow: hidden;
+    font-size: 15px;
+    line-height: 1.55;
+  }
+  .data th, .data td {
+    padding: 14px 16px;
+    text-align: left;
+    vertical-align: top;
+    border-bottom: 1px solid var(--border);
+  }
+  .data thead th {
+    background: var(--surface-2);
+    color: var(--text-2);
+    font-size: 12px;
+    font-weight: 700;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+  }
+  .data tbody tr:last-child th, .data tbody tr:last-child td { border-bottom: 0; }
+  .data tbody th { width: 24%; font-weight: 600; }
+  .data td:nth-child(2) { width: 36%; }
+  .data ul { margin: 0; padding-left: 18px; }
+  .data li { margin: 4px 0; }
+
+  .note {
+    margin: 16px 0 14px;
+    padding: 14px 16px;
+    max-width: 68ch;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    color: var(--text-2);
+    font-size: 15px;
+  }
+  .note strong { color: var(--text); }
+
+  address {
+    font-style: normal;
+    margin: 6px 0 14px;
+    padding: 18px 20px;
+    max-width: 68ch;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+  }
+  address strong { display: block; margin-bottom: 4px; }
+
+  footer {
+    margin-top: 56px;
+    padding-top: 20px;
+    border-top: 1px solid var(--border);
+    color: var(--text-3);
+    font-size: 14px;
+  }
+
+  @media (max-width: 640px) {
+    .bar__in, main { padding-left: 18px; padding-right: 18px; }
+    .head { padding-top: 36px; }
+    .toc ol { columns: 1; }
+    .short { padding: 18px; }
+
+    .data, .data tbody, .data tr, .data th, .data td { display: block; width: auto; }
+    .data thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+    .data tbody tr { padding: 14px 16px; border-bottom: 1px solid var(--border); }
+    .data tbody tr:last-child { border-bottom: 0; }
+    .data tbody th, .data tbody td { width: auto !important; padding: 0; border: 0; }
+    .data tbody th { font-size: 16px; margin-bottom: 8px; }
+    .data td { margin-top: 10px; }
+    .data td::before {
+      content: attr(data-label);
+      display: block;
+      margin-bottom: 2px;
+      color: var(--text-3);
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.1em;
+      text-transform: uppercase;
+    }
+  }
+
+  @media print {
+    body { background: #fff; font-size: 11pt; }
+    .bar { background: none; border-bottom: 2px solid #000; }
+    .brand { color: #000; }
+    .brand small { color: #444; }
+    .bar__link, .toc { display: none; }
+    section { break-inside: avoid-page; }
+    a { color: inherit; }
+  }
+</style>
+</head>
+
+<body>
+
+<header class="bar">
+  <div class="bar__in">
+    <a class="brand" href="/privacy-policy" aria-label="Manna Group — Privacy Policy">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="14" fill="#3a3a3e"/><path d="M14 48V18c0-2 1.6-3.5 3.6-3.5 1.5 0 2.7.9 3.3 2.3L32 38l11.1-21.2c.6-1.4 1.8-2.3 3.3-2.3 2 0 3.6 1.5 3.6 3.5v30c0 2.2-1.8 4-4 4s-4-1.8-4-4V33l-6.6 12.6c-.7 1.3-2 2.1-3.4 2.1s-2.7-.8-3.4-2.1L22 33v15c0 2.2-1.8 4-4 4s-4-1.8-4-4z" fill="#f46a21"/></svg>
+      <span>Manna Group<small>Sales &amp; Production</small></span>
+    </a>
+    <a class="bar__link" href="/">Dashboard sign-in</a>
+  </div>
+</header>
+
+<main>
+  <div class="head">
+    <p class="eyebrow">Manna Field Sales &middot; Manna sales dashboard</p>
+    <h1>Privacy Policy</h1>
+    <p class="head__meta">Effective <strong>10 December 2026</strong></p>
+  </div>
+
+  <div class="short">
+    <h2>In short</h2>
+    <ul>
+      <li>Manna Field Sales is a work app for Manna&rsquo;s own staff. There is no public sign-up.</li>
+      <li>It uses your location when you punch in or out, when you record where a shop is, and while a trip you started is running. Not at any other time.</li>
+      <li>It uploads only the photos you take or choose inside the app.</li>
+      <li>There is no advertising and no analytics tracker in it, and we never sell personal information.</li>
+    </ul>
+  </div>
+
+  <nav class="toc" aria-labelledby="toc-h">
+    <h2 id="toc-h">Contents</h2>
+    <ol>
+      <li><a href="#who-we-are">Who we are</a></li>
+      <li><a href="#who-it-is-for">Who the app is for</a></li>
+      <li><a href="#what-we-collect">What we collect</a></li>
+      <li><a href="#permissions">Permissions the app asks for</a></li>
+      <li><a href="#how-we-use-it">How we use it</a></li>
+      <li><a href="#sharing">Who sees it</a></li>
+      <li><a href="#storage">Where it is kept</a></li>
+      <li><a href="#retention">How long we keep it</a></li>
+      <li><a href="#security">Security</a></li>
+      <li><a href="#your-choices">Your choices, and deleting your data</a></li>
+      <li><a href="#dashboard">The dashboard and cookies</a></li>
+      <li><a href="#children">Children</a></li>
+      <li><a href="#changes">Changes to this policy</a></li>
+      <li><a href="#contact">Contact us</a></li>
+    </ol>
+  </nav>
+
+  <article>
+
+    <section id="who-we-are">
+      <h2>Who we are</h2>
+      <p>
+        <strong>Manna Field Sales</strong> (&ldquo;the app&rdquo;, for iPhone and Android) and the
+        <strong>Manna sales dashboard</strong> at sales.mannarubber.com (&ldquo;the dashboard&rdquo;)
+        are operated by Manna Group &mdash; Manna Rubber Products Private Limited and its associated
+        businesses, including Manna Treads &mdash; a manufacturer of rubber and tread rubber based
+        in Kerala, India. In this policy &ldquo;Manna&rdquo;, &ldquo;we&rdquo; and &ldquo;us&rdquo;
+        mean that group.
+      </p>
+      <p>
+        This policy explains what personal information the app and the dashboard collect, why we
+        collect it, who can see it, and the choices you have.
+      </p>
+    </section>
+
+    <section id="who-it-is-for">
+      <h2>Who the app is for</h2>
+      <p>
+        The app is a work tool. Our sales representatives use it to record attendance, visits,
+        trips and expenses and to take customers&rsquo; orders; our managers use it to review and
+        approve that work; our production staff use it to follow orders through the factory.
+      </p>
+      <p>
+        Accounts are created by Manna for its own people. You cannot create an account yourself,
+        and the app is not offered to the general public.
+      </p>
+    </section>
+
+    <section id="what-we-collect">
+      <h2>What we collect</h2>
+      <p>The app collects only what is listed here.</p>
+
+      <table class="data">
+        <thead>
+          <tr>
+            <th scope="col">Information</th>
+            <th scope="col">When it is collected</th>
+            <th scope="col">What it is used for</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <th scope="row">Your account</th>
+            <td data-label="When">
+              Your name, work email address, role and team, when Manna sets up your account. Your
+              password, when you sign in.
+            </td>
+            <td data-label="Used for">
+              Signing you in and showing you the screens and records your role is allowed to see.
+            </td>
+          </tr>
+          <tr>
+            <th scope="row">Precise location</th>
+            <td data-label="When">
+              <ul>
+                <li>At the moment you punch in or out.</li>
+                <li>When you save the position of a customer or a lead.</li>
+                <li>While a trip you have started is running, about every five minutes, including
+                    when the app is in the background or the phone is locked. It stops when the
+                    trip ends.</li>
+              </ul>
+            </td>
+            <td data-label="Used for">
+              Checking you are at the shop you are punching in at, recording where a shop is so it
+              can be found again, and measuring the distance of your trip so that your travel
+              claim is complete.
+            </td>
+          </tr>
+          <tr>
+            <th scope="row">Photos</th>
+            <td data-label="When">
+              When you take a photo in the app, or choose one you have already taken. The app does
+              not read the rest of your photo library.
+            </td>
+            <td data-label="Used for">
+              Shop fronts, odometer readings, expense bills and item requests, attached to the
+              visit, trip or request they belong to.
+            </td>
+          </tr>
+          <tr>
+            <th scope="row">Your work records</th>
+            <td data-label="When">
+              As you use the app: attendance and punch times, leave requests and the reason you
+              give, visits, trips with their vehicle and odometer readings, expense claims,
+              orders, targets, and the requests you raise or approve.
+            </td>
+            <td data-label="Used for">
+              Running attendance, leave and travel claims, and taking, approving, producing and
+              delivering orders.
+            </td>
+          </tr>
+          <tr>
+            <th scope="row">Customers and leads</th>
+            <td data-label="When">
+              When you or a colleague add or edit a customer or a lead: the business name, the
+              contact person&rsquo;s name and phone number, address, GST number, the shop&rsquo;s
+              location and a photo of the shop front.
+            </td>
+            <td data-label="Used for">
+              Taking and delivering orders, preparing proforma invoices, checking credit, and
+              telling the customer about the progress of their order.
+            </td>
+          </tr>
+          <tr>
+            <th scope="row">Device and app details</th>
+            <td data-label="When">
+              Automatically: the app&rsquo;s version, and on devices that receive new-order alerts
+              (at present, managers&rsquo; Android phones) a notification token. Our hosting
+              providers also keep standard request logs, which include an IP address.
+            </td>
+            <td data-label="Used for">
+              Checking the app is recent enough to work with our system, delivering notifications,
+              and keeping the service secure.
+            </td>
+          </tr>
+        </tbody>
+      </table>
+
+      <h3>Face ID and fingerprint</h3>
+      <p>
+        You can unlock the app with Face ID or a fingerprint instead of typing your password. That
+        check is done by your phone. The app is told only whether it passed; it never receives or
+        stores your face or fingerprint data.
+      </p>
+
+      <h3>What the app does not collect</h3>
+      <p>
+        The app does not access your contacts, microphone, calendar, messages, health data or
+        browsing history. It does not use an advertising identifier, it contains no advertising
+        and no third-party analytics, and it does not track you across other companies&rsquo; apps
+        or websites.
+      </p>
+    </section>
+
+    <section id="permissions">
+      <h2>Permissions the app asks for</h2>
+      <p>
+        Your phone asks you before the app can use any of these, and you can change your answer at
+        any time in the phone&rsquo;s Settings.
+      </p>
+      <ul>
+        <li>
+          <strong>Location &mdash; While Using the App.</strong> Needed to punch in and to record
+          where a shop is. Without it those two things cannot be done.
+        </li>
+        <li>
+          <strong>Location &mdash; Always.</strong> Needed only so that a trip which is already
+          running keeps recording when your phone is locked or the app is in the background. The
+          app does not record your location in the background at any other time. Without it, the
+          route of a trip may be incomplete.
+        </li>
+        <li>
+          <strong>Camera and Photos.</strong> Needed to attach a photo of a shop front, an
+          odometer reading or a bill. Without them you cannot attach photos.
+        </li>
+        <li>
+          <strong>Face ID.</strong> Optional. Without it you unlock the app with your password.
+        </li>
+        <li>
+          <strong>Notifications.</strong> Optional. Used to tell a manager that an order is
+          waiting for approval.
+        </li>
+      </ul>
+    </section>
+
+    <section id="how-we-use-it">
+      <h2>How we use it</h2>
+      <ul>
+        <li>To sign you in and keep your account secure.</li>
+        <li>To record attendance, leave, visits and trips, and to work out and pay travel and expense claims.</li>
+        <li>To take, approve, produce, invoice and deliver customers&rsquo; orders.</li>
+        <li>To let managers, HR and accounts review and approve the work that needs their approval.</li>
+        <li>To tell a customer when their order is approved and when it has been delivered.</li>
+        <li>To find and fix faults, and to meet our legal, tax and accounting obligations.</li>
+      </ul>
+      <p>
+        We do not use this information for advertising, and we do not sell it or pass it to anyone
+        for their own marketing.
+      </p>
+    </section>
+
+    <section id="sharing">
+      <h2>Who sees it</h2>
+
+      <h3>Inside Manna</h3>
+      <p>
+        Your manager, HR, the accounts team and management can see the records they need for their
+        work. That includes your attendance, visits, trips with their route and odometer photos,
+        and expense claims. Orders and customer account details are also copied to Manna&rsquo;s
+        own accounting system, which runs on Manna&rsquo;s own servers.
+      </p>
+
+      <h3>Companies that provide services to us</h3>
+      <p>These companies handle information only so that the app and the dashboard can work.</p>
+      <ul>
+        <li><strong>Frappe Cloud</strong> hosts our ERPNext system, where everything the app records is stored.</li>
+        <li><strong>Cloudflare</strong> serves the dashboard and carries its traffic.</li>
+        <li><strong>Google (Firebase Cloud Messaging)</strong> delivers new-order notifications. It receives the device&rsquo;s notification token and the content of the notification.</li>
+        <li><strong>Meta (WhatsApp Business Platform)</strong> delivers the message a customer receives when their order is approved or delivered. It receives the customer&rsquo;s phone number and the order details in that message.</li>
+        <li><strong>OpenStreetMap</strong> supplies the map pictures shown in the app and the dashboard. Its servers see your IP address and which area of the map was requested, and nothing about your account.</li>
+        <li><strong>Google Fonts</strong> supplies the typeface the dashboard is set in. Google&rsquo;s servers see the IP address of the browser that loads it.</li>
+        <li><strong>GitHub</strong> hosts new versions of the Android app, which checks there for an update. No account details are sent.</li>
+      </ul>
+
+      <h3>When the law requires it</h3>
+      <p>
+        We may disclose information if a law, a court order or a government authority requires us
+        to, or where it is needed to protect someone&rsquo;s safety or our legal rights.
+      </p>
+    </section>
+
+    <section id="storage">
+      <h2>Where it is kept</h2>
+      <p>
+        Information is kept on our ERPNext system and on Manna&rsquo;s own accounting servers. The
+        companies listed above may process it on servers outside the country you work in.
+      </p>
+      <h3>On your phone</h3>
+      <ul>
+        <li>Your sign-in details, in the phone&rsquo;s own encrypted storage (the Keychain on iPhone, the Keystore on Android), so that you stay signed in.</li>
+        <li>A copy of the records you work with, so the app keeps working where there is no signal.</li>
+        <li>Anything you save without a signal, until it has been sent.</li>
+      </ul>
+      <p>Signing out removes your saved password and access keys from the phone.</p>
+    </section>
+
+    <section id="retention">
+      <h2>How long we keep it</h2>
+      <p>
+        We keep your work records for as long as you work with Manna, and afterwards for as long
+        as we need them for accounts, tax, audit and legal purposes. Customers&rsquo; records are
+        kept while we do business with them and for as long as the law requires after that.
+      </p>
+      <p>
+        You can ask us to delete information sooner; see
+        <a href="#your-choices">Your choices</a> below.
+      </p>
+    </section>
+
+    <section id="security">
+      <h2>Security</h2>
+      <ul>
+        <li>Everything the app and the dashboard send travels over an encrypted (HTTPS) connection.</li>
+        <li>Sign-in details on the phone are held in the phone&rsquo;s encrypted storage, and the app can be locked with Face ID, a fingerprint or your password.</li>
+        <li>The app and the dashboard show each person only what their role needs. A representative sees their own work; a manager sees their own team&rsquo;s.</li>
+      </ul>
+      <p>
+        No system can be guaranteed to be perfectly secure. If you think your account has been
+        used by someone else, tell your manager or write to us straight away.
+      </p>
+    </section>
+
+    <section id="your-choices">
+      <h2>Your choices, and deleting your data</h2>
+      <ul>
+        <li><strong>See or correct your information.</strong> Ask us for a copy of the personal information we hold about you, or to correct anything that is wrong.</li>
+        <li><strong>Change a permission.</strong> Turn location, camera, photos, Face ID or notifications off in your phone&rsquo;s Settings at any time. What stops working is set out under <a href="#permissions">Permissions</a>.</li>
+        <li><strong>Close your account and delete your data.</strong> Because accounts are issued by Manna, there is no sign-up in the app and so no delete button in it. To have your account closed and your personal information deleted, write to us at the address below. We will close the account and delete the personal information we are not required by law to keep, such as records needed for accounts and tax.</li>
+        <li><strong>Customers and leads.</strong> If we hold your details as a customer or a prospective customer, you can ask us for a copy, to correct them, to stop sending you WhatsApp messages, or to delete them.</li>
+      </ul>
+      <p>
+        You may have further rights under the data-protection law of the country you live or work
+        in. Nothing in this policy limits them.
+      </p>
+    </section>
+
+    <section id="dashboard">
+      <h2>The dashboard and cookies</h2>
+      <p>
+        The dashboard at sales.mannarubber.com is for Manna&rsquo;s managers and office staff and
+        shows the same records as the app. Signing in sets the session cookies that keep you
+        signed in; the dashboard cannot work without them. Your choice of a light or dark screen
+        is remembered in your browser. The dashboard uses no advertising or analytics cookies.
+      </p>
+      <p>This page itself sets no cookies and loads nothing from any other website.</p>
+    </section>
+
+    <section id="children">
+      <h2>Children</h2>
+      <p>
+        The app and the dashboard are for Manna&rsquo;s staff. They are not intended for anyone
+        under 18, and we do not knowingly collect information from children.
+      </p>
+    </section>
+
+    <section id="changes">
+      <h2>Changes to this policy</h2>
+      <p>
+        When this policy changes we will publish the new version on this page and change the date
+        at the top. If a change is significant we will also tell our staff directly.
+      </p>
+    </section>
+
+    <section id="contact">
+      <h2>Contact us</h2>
+      <p>
+        For any question about this policy, to see or correct your information, or to ask for
+        your account and data to be deleted:
+      </p>
+      <address>
+        <strong>Manna Group &mdash; Privacy</strong>
+        <a href="mailto:it@mannarubber.com">it@mannarubber.com</a><br>
+        VIII/67-C, PVIP Canal Road, Keezhillam<br>
+        Ernakulam &ndash; 683541, Kerala, India
+      </address>
+    </section>
+
+  </article>
+
+  <footer>
+    &copy; 2026 Manna Group. Manna Field Sales and the Manna sales dashboard.
+  </footer>
+</main>
+
+</body>
+</html>
