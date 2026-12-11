@@ -314,8 +314,10 @@ class _ManagerDashboardScreenState extends State<ManagerDashboardScreen> {
                 const Text('View only'),
                 const PickListsScreen()),
           // A new product goes to the team's manager before the accountant
-          // makes it in SAP (12 Nov 2026).
-          _card(
+          // makes it in SAP (12 Nov 2026). Not for the Tyre team (11 Dec
+          // 2026).
+          if (Session.I.approvesItemRequests)
+            _card(
               Icons.add_box_outlined,
               'Item Request Approvals',
               _waitingSubtitle(_itemRequests, 'No item requests waiting',

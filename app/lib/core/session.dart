@@ -93,6 +93,13 @@ class Session {
   /// arrive.
   bool get isTreadsUnit =>
       company == kUnitTreads || managedTeamCompany == kUnitTreads;
+
+  /// Whether Item Request is offered: to everyone but the Tyre (Retreads)
+  /// team, which does not ask for new items this way (the user, 11 Dec
+  /// 2026). A rep goes by their own unit; a manager's approvals go by the
+  /// unit of the team they manage, since that is whose requests they see.
+  bool get offersItemRequests => company != kUnitRetreads;
+  bool get approvesItemRequests => managedTeamCompany != kUnitRetreads;
   bool get hasToken => apiKey.isNotEmpty && apiSecret.isNotEmpty;
   late Dio dio;
 

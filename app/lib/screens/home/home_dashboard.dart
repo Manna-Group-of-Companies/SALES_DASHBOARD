@@ -953,8 +953,9 @@ class _HomeDashboardState extends State<HomeDashboard>
         if (kPickListsReleased && Session.I.company != kUnitRetreads && !Session.I.isManager)
           _Tile('Pick List', Icons.playlist_add_check,
               () => _go(const PickListPage())),
-        _Tile('Item Request', Icons.add_box_outlined,
-            () => _go(const ItemRequestScreen())),
+        if (Session.I.offersItemRequests)
+          _Tile('Item Request', Icons.add_box_outlined,
+              () => _go(const ItemRequestScreen())),
         // Asked from the customer's screen; this is where the rep follows
         // them (16 Nov 2026).
         _Tile('Credit Periods', Icons.event_repeat,
