@@ -6,6 +6,7 @@ import 'package:manna_field_sales/core/lead_delete.dart';
 import 'package:manna_field_sales/core/errors.dart';
 import 'package:manna_field_sales/core/party_location.dart';
 import 'package:manna_field_sales/core/session.dart';
+import 'package:manna_field_sales/core/visibility.dart';
 import 'package:manna_field_sales/services/map_service.dart' show openInGoogleMaps;
 import 'package:manna_field_sales/screens/leads/add_lead_screen.dart';
 import 'package:manna_field_sales/screens/leads/lead_detail_screen.dart';
@@ -79,7 +80,9 @@ class _LeadsScreenState extends State<LeadsScreen> {
       r['company_name'],
       r['mobile_no'],
       r['custom_sales_route'],
-      r['status']
+      r['status'],
+      // A manager looking for one rep's leads types the rep's name.
+      if (Session.I.seesOthers) r[kFieldLeadOwner],
     ].map((e) => (e ?? '').toString().toLowerCase()).join(' ');
     return hay.contains(_q.toLowerCase());
   }
@@ -268,8 +271,13 @@ class _LeadsScreenState extends State<LeadsScreen> {
           final r = rows[i];
           // UAE only (see core/visibility.dart) — an unassigned lead is
           // invisible everywhere else, so this can only fire in a pool.
-          final unassigned =
-              Session.I.sharesUnit && '${r['custom_sales_person'] ?? ''}'.isEmpty;
+          final owner = '${r[kFieldLeadOwner] ?? ''}'.trim();
+          final unassigned = Session.I.sharesUnit && owner.isEmpty;
+          // Whose lead it is, whenever the list holds anyone else's: a
+          // manager's list is the whole team's (14 Nov 2026), and the rows
+          // said nothing about whose each one was (the user, 11 Dec 2026).
+          final showOwner = Session.I.seesOthers && owner.isNotEmpty;
+          final mine = owner == Session.I.salesPerson;
           return ListTile(
             leading: Icon(
                 unassigned ? Icons.person_off_outlined : Icons.emoji_objects_outlined,
@@ -277,18 +285,42 @@ class _LeadsScreenState extends State<LeadsScreen> {
             title: Text(r['lead_name'] ?? r['name']),
             // The sales route, not the territory — the same leftover that left
             // the customer card blank after routes moved to their own doctype.
-            subtitle: Text([
-              if (unassigned) 'Unassigned',
-              r['company_name'],
-              r['custom_sales_route'],
-              r['mobile_no']
-            ]
-                .where((x) =>
-                    x != null && '$x'.isNotEmpty && '$x' != 'null')
-                .join(' · '),
-                style: unassigned
-                    ? TextStyle(color: Colors.orange.shade700)
-                    : null),
+            subtitle: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text([
+                    if (unassigned) 'Unassigned',
+                    r['company_name'],
+                    r['custom_sales_route'],
+                    r['mobile_no']
+                  ]
+                      .where((x) =>
+                          x != null && '$x'.isNotEmpty && '$x' != 'null')
+                      .join(' · '),
+                      style: unassigned
+                          ? TextStyle(color: Colors.orange.shade700)
+                          : null),
+                  if (showOwner)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 2),
+                      child: Row(children: [
+                        Icon(
+                            mine
+                                ? Icons.person_outline
+                                : Icons.people_alt_outlined,
+                            size: 13,
+                            color: Colors.indigo.shade400),
+                        const SizedBox(width: 4),
+                        Flexible(
+                          child: Text(mine ? 'My lead' : '$owner’s lead',
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                  fontSize: 11.5,
+                                  color: Colors.indigo.shade400)),
+                        ),
+                      ]),
+                    ),
+                ]),
             trailing: Row(mainAxisSize: MainAxisSize.min, children: [
               // The lead's pin, one tap to Google Maps (14 Nov 2026). Only
               // when there is a real position: a button that opens the

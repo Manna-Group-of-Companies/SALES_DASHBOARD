@@ -390,6 +390,23 @@ class _LeadDetailScreenState extends State<LeadDetailScreen> {
                               : Colors.black54)),
                 ]),
               ),
+            ]
+            // A manager's list holds the team's leads; the lead says whose
+            // it is here too (11 Dec 2026). Read-only: reassigning is UAE's.
+            else if (Session.I.seesOthers &&
+                '${l['custom_sales_person'] ?? ''}'.isNotEmpty) ...[
+              const SizedBox(height: 6),
+              Row(mainAxisSize: MainAxisSize.min, children: [
+                const Icon(Icons.person_outline,
+                    size: 15, color: Colors.black54),
+                const SizedBox(width: 4),
+                Text(
+                    l['custom_sales_person'] == Session.I.salesPerson
+                        ? 'My lead'
+                        : '${l['custom_sales_person']}’s lead',
+                    style: const TextStyle(
+                        fontSize: 12.5, color: Colors.black54)),
+              ]),
             ],
             if ('${l['email_id'] ?? ''}'.isNotEmpty)
               Padding(

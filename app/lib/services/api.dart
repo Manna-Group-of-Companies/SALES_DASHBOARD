@@ -3939,8 +3939,12 @@ class Api {
             // them out made a captured location vanish the moment a rep left
             // the screen and came back — it read the absent status as "Not
             // Captured" and asked them to do it again.
+            //
+            // The owner too: a manager's list holds the whole team's leads
+            // (14 Nov 2026), and a lead with no name on it is a lead nobody
+            // can be asked about (11 Dec 2026).
             fields:
-                '["name","lead_name","company_name","mobile_no","email_id","custom_gstin","custom_address","custom_payment_terms","territory","custom_sales_route","status","custom_location_status","custom_latitude","custom_longitude","custom_verified_latitude","custom_verified_longitude","modified"]'))
+                '["name","lead_name","company_name","mobile_no","email_id","custom_gstin","custom_address","custom_payment_terms","territory","custom_sales_route","status","custom_location_status","custom_latitude","custom_longitude","custom_verified_latitude","custom_verified_longitude","modified","$kFieldLeadOwner"]'))
         .then((rows) => LocalCaptures.overlay('Lead', rows));
   }
 
