@@ -37,7 +37,7 @@ the two made it.
 
 - **Supplier:** `VENDOR` (S-1010), with series `PO_SERIES`, branch `PO_BRANCH`,
   and warehouse and location `PO_WHS` and `PO_LOCATION`.
-- **Lines:** the same items and kilos as the sales order.
+- **Lines:** the same items and kilos as the sales order, and its rolls (`U_Rolls`, 12 Dec 2026 - see `deploy-2026-12-12/IMPORT.md`).
 - **Price:** the sales order's rate including GST, less a header discount if
   there is one, less `MARGIN` ₹/kg. GST is then taken back off. Gross is rounded
   to 2 places and net to 6.
@@ -54,7 +54,7 @@ the two made it.
 - **Which purchase orders:** only those step 1 made (`U_MannaMtSo` set). Hand-made
   purchase orders already have their hand-made Hi-Tech order.
 - **Customer:** `CUSTOMER` (10118), with series `SO_SERIES` and warehouse `SO_WHS`.
-- **Lines:** the purchase order's items, kilos and net prices, as SAP holds them.
+- **Lines:** the purchase order's items, kilos, rolls (`U_Rolls`) and net prices, as SAP holds them.
 - **Tax:** decided by the customer's state, the same way as step 1.
 - **Sales person:** the Manna Treads order's sales person, matched by name.
 - **NumAtCard:** the purchase order's NumAtCard, else "MT PO n".

@@ -392,5 +392,19 @@ $b = Invoke-Xsl 'step3-pick\bom.xsl' $n.OuterXml 'atom8' @{ part = 'Grpo' }
 Check 'step3_bom_of_a_refusal_is_empty_so_nothing_is_written' (($b.SelectSingleNode('//*[@id="atom8"]')).ChildNodes.Count -eq 0)
 
 
+# 12 Dec 2026: the rep's rolls ride beside the kilos, as U_Rolls, all down the chain (packages/patch_rolls.py).
+$st1 = XS (Invoke-Xsl 'step1-mt-po\sql.xsl' (Msg (Event '557')) 'atom0') '//Sql/Statement'
+Check 'rolls_step1_sql_reads_the_sales_order_lines_rolls' ($st1 -match 'ISNULL\(T1\.U_Rolls, 0\) AS Rolls')
+$o = Step1 @((SoRow @{ Rolls = '5.000000' }), (SoRow @{ LineNum = '1'; ItemCode = 'PMB00101502'; Quantity = '80'; PriceAfVAT = '243'; Rolls = '0.000000' }))
+Check 'rolls_step1_the_purchase_order_line_carries_the_rolls' ((XS $o '//Document_Lines/row[1]/U_Rolls') -eq '5' -and (XS $o '//Document_Lines/row[1]/Quantity') -eq '120.5') (XS $o '//Document_Lines/row[1]/U_Rolls')
+Check 'rolls_step1_a_line_with_no_rolls_carries_none' ($null -eq (X $o '//Document_Lines/row[2]/U_Rolls'))
+Check 'rolls_step1_an_order_from_before_the_field_still_makes_its_purchase_order' ((XS (Step1 @((SoRow))) '//Decision/Make') -eq 'Y' -and $null -eq (X (Step1 @((SoRow))) '//U_Rolls'))
+$b = Bom1 $o
+Check 'rolls_step1_the_bom_hands_the_rolls_on' ($b.SelectNodes('//*[@id="atom6"]/Document_Lines/row/U_Rolls').Count -eq 1)
+$st2 = XS (Invoke-Xsl 'step2-ht-so\sql-mt.xsl' (Msg (Event '239' '22')) 'atom0') '//Sql/Statement'
+Check 'rolls_step2_sql_reads_the_purchase_order_lines_rolls' ($st2 -match 'ISNULL\(L\.U_Rolls, 0\) AS Rolls')
+$o = Step2 @((PoRow @{ Rolls = '2.5' }), (PoRow @{ LineNum = '1'; ItemCode = 'PMB00101502'; Quantity = '80'; Price = '188.983051' })) @((HtRow), (HtRow @{ ItemCode = 'PMB00101502' }))
+Check 'rolls_step2_the_hitech_order_line_carries_the_rolls' ((XS $o '//Document_Lines/row[1]/U_Rolls') -eq '2.5' -and $null -eq (X $o '//Document_Lines/row[2]/U_Rolls')) (XS $o '//Document_Lines/row[1]/U_Rolls')
+
 Write-Host ("{0} passed, {1} failed" -f $script:pass, $script:fail)
 if ($script:fail -gt 0) { exit 1 }

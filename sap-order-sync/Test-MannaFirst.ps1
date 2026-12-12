@@ -187,6 +187,17 @@ Check 'adopted: a line SAP lacks is not written' (@(Get-MfLineWeightWrites -Plan
 $b2 = New-MfSalesOrderBody -Plan (Get-MfOrderPlan -Doc ([pscustomobject]@{ items = @(& $roll 'HMD001240' 25 7500 300) }) -WeightPerRoll @{}) -CardCode 'C-1709' -OrderName 'SAL-ORD-2026-00170' -TaxCode 'CG+SG@18' -DocDate '2026-11-06' -DueDate '2026-11-06' -Settings (Get-MtSettings -Config (Cfg '{"manna_treads":{"company_db":"TEST_MANNA_TREADS"}}'))
 Check 'the POST carries the 1:1 quantity, 25, at 300 net of GST' ((Near $b2.DocumentLines[0].Quantity 25) -and (Near $b2.DocumentLines[0].UnitPrice (300 / 1.18) 1e-5)) ("{0} @ {1}" -f $b2.DocumentLines[0].Quantity, $b2.DocumentLines[0].UnitPrice)
 
+# 12 Dec 2026: the rep's rolls go beside SAP's kilos, as U_Rolls.
+Check 'U_Rolls: a 1:1 line carries its 25 rolls' (Near $b2.DocumentLines[0].U_Rolls 25) "$($b2.DocumentLines[0].U_Rolls)"
+$b3 = New-MfSalesOrderBody -Plan (Get-MfOrderPlan -Doc ([pscustomobject]@{ items = @(& $roll 'HMD001240' 25 7500 300) }) -WeightPerRoll @{ 'HMD001240' = 20.0 }) -CardCode 'C-1709' -OrderName 'SAL-ORD-2026-00170' -TaxCode 'CG+SG@18' -DocDate '2026-11-06' -DueDate '2026-11-06' -Settings (Get-MtSettings -Config (Cfg '{"manna_treads":{"company_db":"TEST_MANNA_TREADS"}}'))
+Check 'U_Rolls: a weighed line carries 25 rolls beside its 500 kg' ((Near $b3.DocumentLines[0].U_Rolls 25) -and (Near $b3.DocumentLines[0].Quantity 500)) ("{0} rolls, {1} kg" -f $b3.DocumentLines[0].U_Rolls, $b3.DocumentLines[0].Quantity)
+$p = Get-MfOrderPlan -Doc ([pscustomobject]@{ items = @(& $roll 'PMB00101002' 2.5 0 255 'PCTR' 60.5 'row1' 2) }) -WeightPerRoll @{ 'PMB00101002' = 24.2 }
+Check 'U_Rolls: PCTR with loose belts shows qty, 2.5 rolls' (Near $p.Lines[0].Rolls 2.5) "$($p.Lines[0].Rolls)"
+$p = Get-MfOrderPlan -Doc ([pscustomobject]@{ items = @(& $roll 'HMD001240' 25 7500 300 'CTR' 500) })
+Check 'U_Rolls: rolls are shown even when no weights were read' (Near $p.Lines[0].Rolls 25) "$($p.Lines[0].Rolls)"
+$b4 = New-MfSalesOrderBody -Plan (Get-MfOrderPlan -Doc ([pscustomobject]@{ items = @(& $roll 'BG0001' 3 0 200 'Bonding Gum' 30) }) -WeightPerRoll @{}) -CardCode 'C-1709' -OrderName 'SAL-ORD-2026-00170' -TaxCode 'CG+SG@18' -DocDate '2026-11-06' -DueDate '2026-11-06' -Settings (Get-MtSettings -Config (Cfg '{"manna_treads":{"company_db":"TEST_MANNA_TREADS"}}'))
+Check 'U_Rolls: a line that is not PCTR or CTR sends none' (-not $b4.DocumentLines[0].Contains('U_Rolls'))
+
 # ------------------------------------------------------------------------------
 Write-Host "`nThe due date" -ForegroundColor Cyan
 

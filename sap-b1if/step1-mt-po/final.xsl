@@ -188,6 +188,7 @@
 						<row>
 							<ItemCode><xsl:value-of select="normalize-space(*[local-name()='ItemCode'])"/></ItemCode>
 							<Quantity><xsl:value-of select="format-number(number(*[local-name()='Quantity']), '0.######')"/></Quantity>
+							<xsl:if test="number(*[local-name()='Rolls']) &gt; 0"><U_Rolls><xsl:value-of select="format-number(number(*[local-name()='Rolls']), '0.###')"/></U_Rolls></xsl:if>
 							<Price><xsl:value-of select="format-number(round(round($gross * 100) div 100 div (1 + $vat div 100) * 1000000) div 1000000, '0.######')"/></Price>
 							<DiscountPercent>0</DiscountPercent>
 							<TaxCode><xsl:value-of select="$tax"/></TaxCode>

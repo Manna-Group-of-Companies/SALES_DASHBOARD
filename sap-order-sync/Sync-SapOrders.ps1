@@ -2538,8 +2538,16 @@ function Get-MfTaxCode {
   what SAP's Quantity will be, and PASS M writes it back to the ERPNext line
   so the line reconcile and the pick list count in the same unit as SAP.
 
+  ROLLS BESIDE THE KILOS (12 Dec 2026, the user's request). SAP shows only
+  kilos; the rep orders rolls. Rolls on a tread line is its qty - the rolls
+  the rep chose, loose belts as a fraction - whether or not a weight is
+  known, and goes on the SAP line as U_Rolls (RDR1, created live 12 Dec
+  2026). B1if carries it on to the purchase order and Hi-Tech's order, and
+  no further: only those three documents show rolls (the user's decision,
+  12 Dec 2026). 0 on every other line, which sends no U_Rolls.
+
 .OUTPUTS
-  @{ Lines = <ArrayList of @{ Item; Name; Kg; Rate; Amount; UnitPriceNet; PerUnit; RowName }>;
+  @{ Lines = <ArrayList of @{ Item; Name; Kg; Rate; Amount; UnitPriceNet; PerUnit; Rolls; RowName }>;
      Total; Problems = <ArrayList of string> }
 #>
 function Test-MfRollLine {
@@ -2569,6 +2577,8 @@ function Get-MfOrderPlan {
 
         $amount = ConvertTo-Number (Get-JsonProp $it 'amount')
         $perUnit = 0.0
+        $rollsShown = 0.0
+        if (Test-MfRollLine -Item $it) { $rollsShown = Get-RoundedHalfUp (ConvertTo-Number (Get-JsonProp $it 'qty')) 3 }
         if ($null -ne $WeightPerRoll -and (Test-MfRollLine -Item $it)) {
             $rolls = ConvertTo-Number (Get-JsonProp $it 'qty')
             if ($rolls -le 0) { [void]$problems.Add("$label has no rolls (qty)"); continue }
@@ -2607,6 +2617,7 @@ function Get-MfOrderPlan {
             Amount       = [double]$lineAmount
             UnitPriceNet = (Get-RoundedHalfUp ($rate / $divisor) 6)
             PerUnit      = [double]$perUnit
+            Rolls        = [double]$rollsShown
             RowName      = (ConvertTo-CleanText (Get-JsonProp $it 'name'))
         })
     }
@@ -2728,6 +2739,8 @@ function New-MfSalesOrderBody {
             DiscountPercent = 0.0
             TaxCode         = $TaxCode
         }
+        # The rep's rolls beside SAP's kilos (Get-MfOrderPlan says why).
+        if ([double]$l.Rolls -gt 0) { $dl.U_Rolls = [double]$l.Rolls }
         if ("$($Settings.Warehouse)".Trim() -ne '') { $dl.WarehouseCode = "$($Settings.Warehouse)".Trim() }
         if ($null -ne $Settings.LocationCode)       { $dl.LocationCode  = [int]$Settings.LocationCode }
         [void]$lines.Add($dl)
