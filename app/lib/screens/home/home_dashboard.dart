@@ -265,10 +265,11 @@ class _HomeDashboardState extends State<HomeDashboard>
     _loadUnsent();
     _loadMenuCounts();
     _offerUpdate();
-    // A manager or the GM: ring this phone when a rep raises an order, and
-    // open the order when that notification is tapped (services/push_service.dart).
+    // Ring this phone when a rep raises an order (a manager or the GM) or an
+    // item request moves (12 Dec 2026), and open what it is about when the
+    // notification is tapped (services/push_service.dart).
     unawaited(PushService.registerForThisLogin());
-    PushService.setOpener(_openPushedOrder);
+    PushService.setOpener(_openPushed);
     unawaited(_syncPunches());
     _punchTimer = Timer.periodic(_punchRetry, (_) async {
       // So a request raised while home sits open is counted. The tile is
@@ -306,12 +307,17 @@ class _HomeDashboardState extends State<HomeDashboard>
     await showUpdateSheet(context, update);
   }
 
-  /// A tapped new-order notification: straight to the order's review, where
-  /// the manager or GM can approve it.
-  void _openPushedOrder(String order) {
+  /// A tapped notification. A new order: straight to its review, where the
+  /// manager or GM can approve it. An item request: the approvals list when
+  /// it waits on this login, the rep's own requests when it was answered.
+  void _openPushed(PushTap tap) {
     if (!mounted) return;
-    Navigator.of(context).push(MaterialPageRoute(
-        builder: (_) => ManagerOrderReviewScreen(orderName: order)));
+    final Widget page = switch (tap) {
+      OrderTap(:final order) => ManagerOrderReviewScreen(orderName: order),
+      ItemRequestTap(toApprove: true) => const ItemRequestApprovalsScreen(),
+      ItemRequestTap() => const ItemRequestScreen(),
+    };
+    Navigator.of(context).push(MaterialPageRoute(builder: (_) => page));
   }
 
   @override

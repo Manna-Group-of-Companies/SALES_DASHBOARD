@@ -39,7 +39,19 @@ describe('secretMatches', () => {
 describe('readInput', () => {
   it('keeps distinct valid tokens and stringifies data', () => {
     const r = readInput({ tokens: [TOKEN, TOKEN, 'tiny', 5], title: ' New order ', body: 'b', data: { order: 'SO-1', n: 3 } });
-    expect(r).toEqual({ tokens: [TOKEN], title: 'New order', body: 'b', data: { order: 'SO-1', n: '3' }, tag: '' });
+    expect(r).toEqual({
+      tokens: [TOKEN], title: 'New order', body: 'b', data: { order: 'SO-1', n: '3' }, tag: '', channel: 'new_orders', link: '',
+    });
+  });
+  // 12 Dec 2026: item requests ring on their own channel and open the
+  // dashboard's Item Requests page in a browser.
+  it('takes a known channel and a link on this site only', () => {
+    const r = readInput({ tokens: [TOKEN], title: 't', channel: 'item_requests', link: '/item-requests' });
+    expect(r).toMatchObject({ channel: 'item_requests', link: '/item-requests' });
+    expect(readInput({ tokens: [TOKEN], title: 't', channel: 'bogus' }).channel).toBe('new_orders');
+    for (const link of ['https://evil.example/x', '//evil.example', 'javascript:alert(1)', 'item-requests']) {
+      expect(readInput({ tokens: [TOKEN], title: 't', link }).link).toBe('');
+    }
   });
   it('says what is missing', () => {
     expect(readInput(null)).toBe('Send a JSON object.');
@@ -59,6 +71,15 @@ describe('buildMessage', () => {
     expect(m.message.notification).toEqual({ title: 'T', body: 'B' });
     expect(m.message.android.priority).toBe('HIGH');
     expect(m.message.android.notification).toEqual({ channel_id: 'new_orders', sound: 'default', tag: 'SO-1' });
+    expect(m.message.webpush).toBeUndefined();
+  });
+  it('an item request rings on its channel and opens its page in a browser', () => {
+    const m = buildMessage(TOKEN, {
+      title: 'T', body: 'B', data: { kind: 'item_request' }, tag: '', channel: 'item_requests', link: '/item-requests',
+    });
+    expect(m.message.android.notification.channel_id).toBe('item_requests');
+    expect(m.message.webpush.fcm_options).toEqual({ link: '/item-requests' });
+    expect(m.message.data).toEqual({ kind: 'item_request', link: '/item-requests' });
   });
 });
 

@@ -22,6 +22,9 @@ SCRIPTS = [
 	("manna_push_register", {"script_type": "API", "api_method": "manna_push_register"}, "push_register.py"),
 	("manna_push_new_order", {"script_type": "DocType Event", "reference_doctype": "Sales Order",
 	                          "doctype_event": "After Insert"}, "push_new_order.py"),
+	# Item requests (12 Dec 2026): rings whoever a request now waits on.
+	("manna_push_item_request", {"script_type": "DocType Event", "reference_doctype": "Manna Item Request",
+	                             "doctype_event": "After Save"}, "push_item_request.py"),
 ]
 
 

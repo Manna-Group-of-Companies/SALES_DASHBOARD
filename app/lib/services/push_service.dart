@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
@@ -9,17 +10,69 @@ import 'package:manna_field_sales/core/app_version.dart';
 import 'package:manna_field_sales/core/session.dart';
 import 'package:manna_field_sales/services/api.dart';
 
-/// Who is rung when a rep raises an order (2 Dec 2026): a sales manager and
-/// the GM. ERPNext decides which manager (the rep's own team's) in
-/// app/server/push_new_order.py; the phone only decides whether to ask.
-bool wantsOrderPush({required bool isGM, required bool isManager}) =>
-    isGM || isManager;
+/// Whether this login asks to be rung at all. A sales manager and the GM,
+/// for new orders (2 Dec 2026) and item requests to approve; a rep, for the
+/// answer to their own item request (12 Dec 2026). ERPNext decides who is
+/// rung for what (app/server/push_new_order.py, push_item_request.py); the
+/// phone only decides whether to ask.
+bool wantsPush(
+        {required bool isGM,
+        required bool isManager,
+        required bool asksForItems}) =>
+    isGM || isManager || asksForItems;
 
 /// The order a push is about, or null when it is not a new-order push.
 String? orderFromPush(Map<String, dynamic> data) {
   if ('${data['kind'] ?? ''}' != 'new_order') return null;
   final order = '${data['order'] ?? ''}'.trim();
   return order.isEmpty ? null : order;
+}
+
+/// What a tapped notification opens.
+sealed class PushTap {
+  const PushTap();
+}
+
+/// A new order: its review, where the manager or GM approves it.
+final class OrderTap extends PushTap {
+  const OrderTap(this.order);
+  final String order;
+}
+
+/// An item request: the approvals list for a manager or the GM it waits on,
+/// the rep's own requests for an answer.
+final class ItemRequestTap extends PushTap {
+  const ItemRequestTap(this.request, {required this.toApprove});
+  final String request;
+  final bool toApprove;
+}
+
+/// What a push's data opens, or null for a push this build does not know.
+/// The accounts staff answer on the dashboard, so their push opens nothing
+/// here.
+PushTap? tapFromPush(Map<String, dynamic> data) {
+  final order = orderFromPush(data);
+  if (order != null) return OrderTap(order);
+  if ('${data['kind'] ?? ''}' != 'item_request') return null;
+  final request = '${data['request'] ?? ''}'.trim();
+  final screen = '${data['screen'] ?? ''}';
+  if (request.isEmpty || (screen != 'approve' && screen != 'mine')) {
+    return null;
+  }
+  return ItemRequestTap(request, toApprove: screen == 'approve');
+}
+
+/// A foreground notification's payload read back: the push's data as JSON,
+/// or - from a build before 12 Dec 2026 - the bare order name.
+Map<String, dynamic> pushPayload(String? payload) {
+  final p = (payload ?? '').trim();
+  if (p.startsWith('{')) {
+    try {
+      final d = json.decode(p);
+      if (d is Map) return d.map((k, v) => MapEntry('$k', v));
+    } catch (_) {}
+  }
+  return {'kind': 'new_order', 'order': p};
 }
 
 /// Push notifications through Firebase Cloud Messaging.
@@ -43,15 +96,22 @@ abstract final class PushService {
     importance: Importance.max,
   );
 
+  static const itemChannel = AndroidNotificationChannel(
+    'item_requests',
+    'Item requests',
+    description: 'An item request waits for you, or has been answered.',
+    importance: Importance.max,
+  );
+
   static bool _ready = false;
   static Future<bool>? _starting;
   static String? _registered;
   static StreamSubscription<String>? _refresh;
 
-  /// Opens an order's review. Set by the home screen while it is up; a tap
-  /// that arrives before then waits in [_pending].
-  static void Function(String order)? _onOpen;
-  static String? _pending;
+  /// Opens what a notification is about. Set by the home screen while it is
+  /// up; a tap that arrives before then waits in [_pending].
+  static void Function(PushTap tap)? _onOpen;
+  static PushTap? _pending;
 
   static bool get _supported =>
       !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
@@ -67,13 +127,12 @@ abstract final class PushService {
         settings: const InitializationSettings(
           android: AndroidInitializationSettings('@mipmap/ic_launcher'),
         ),
-        onDidReceiveNotificationResponse: (r) =>
-            _open({'kind': 'new_order', 'order': r.payload ?? ''}),
+        onDidReceiveNotificationResponse: (r) => _open(pushPayload(r.payload)),
       );
-      await _local
-          .resolvePlatformSpecificImplementation<
-              AndroidFlutterLocalNotificationsPlugin>()
-          ?.createNotificationChannel(channel);
+      final android = _local.resolvePlatformSpecificImplementation<
+          AndroidFlutterLocalNotificationsPlugin>();
+      await android?.createNotificationChannel(channel);
+      await android?.createNotificationChannel(itemChannel);
       _ready = true;
     } catch (e) {
       debugPrint('Push notifications are off: $e');
@@ -91,13 +150,13 @@ abstract final class PushService {
     if (initial != null) _open(initial.data);
     final launch = await _local.getNotificationAppLaunchDetails();
     if (launch?.didNotificationLaunchApp == true) {
-      _open({'kind': 'new_order', 'order': launch?.notificationResponse?.payload ?? ''});
+      _open(pushPayload(launch?.notificationResponse?.payload));
     }
   }
 
-  /// The home screen says where to open an order, and gets any tap that came
-  /// in before it was built. Null when it goes away.
-  static void setOpener(void Function(String order)? open) {
+  /// The home screen says how to open what a notification is about, and gets
+  /// any tap that came in before it was built. Null when it goes away.
+  static void setOpener(void Function(PushTap tap)? open) {
     _onOpen = open;
     final waiting = _pending;
     if (open != null && waiting != null) {
@@ -107,43 +166,48 @@ abstract final class PushService {
   }
 
   static void _open(Map<String, dynamic> data) {
-    final order = orderFromPush(data);
-    if (order == null) return;
+    final tap = tapFromPush(data);
+    if (tap == null) return;
     final open = _onOpen;
     if (open == null) {
-      _pending = order;
+      _pending = tap;
     } else {
-      open(order);
+      open(tap);
     }
   }
 
   static Future<void> _showForeground(RemoteMessage m) async {
     final n = m.notification;
     if (n == null) return;
-    final order = orderFromPush(m.data);
+    final ch = '${m.data['kind'] ?? ''}' == 'item_request' ? itemChannel : channel;
+    final key = '${m.data['order'] ?? m.data['request'] ?? n.title ?? ''}';
     await _local.show(
-      id: (order ?? n.title ?? '').hashCode & 0x7fffffff,
+      id: key.hashCode & 0x7fffffff,
       title: n.title,
       body: n.body,
       notificationDetails: NotificationDetails(
         android: AndroidNotificationDetails(
-          channel.id,
-          channel.name,
-          channelDescription: channel.description,
+          ch.id,
+          ch.name,
+          channelDescription: ch.description,
           importance: Importance.max,
           priority: Priority.max,
           category: AndroidNotificationCategory.message,
         ),
       ),
-      payload: order,
+      payload: json.encode(m.data),
     );
   }
 
-  /// After sign-in (and on every start): a manager or the GM asks for the
+  /// After sign-in (and on every start): a login [wantsPush] asks for the
   /// Android 13 permission and tells ERPNext where to ring this phone. Never
   /// throws; with no signal it simply tries again next time.
   static Future<void> registerForThisLogin() async {
-    if (!wantsOrderPush(isGM: Session.I.isGM, isManager: Session.I.isManager)) {
+    final s = Session.I;
+    if (!wantsPush(
+        isGM: s.isGM,
+        isManager: s.isManager,
+        asksForItems: (s.salesPerson ?? '').isNotEmpty && s.offersItemRequests)) {
       return;
     }
     if (!await _init()) return;

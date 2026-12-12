@@ -65,8 +65,16 @@ export function readInput(body) {
     }
   }
   const tag = typeof body.tag === 'string' ? body.tag.slice(0, 100) : '';
-  return { tokens, title, body: text, data, tag };
+  // The Android channel the phone draws it on; anything else is a new order.
+  const channel = CHANNELS.includes(body.channel) ? body.channel : 'new_orders';
+  // Where a tap opens the dashboard, for a browser: a path on this site only,
+  // never another site's address.
+  const link = typeof body.link === 'string' && /^\/(?!\/)[\w\-/?=&.%]*$/.test(body.link) ? body.link.slice(0, 200) : '';
+  return { tokens, title, body: text, data, tag, channel, link };
 }
+
+/** The channels the phone creates (app/lib/services/push_service.dart). */
+export const CHANNELS = ['new_orders', 'item_requests'];
 
 /**
  * One FCM v1 message. A notification AND data: Android draws the
@@ -79,17 +87,26 @@ export function buildMessage(token, input) {
   const android = {
     priority: 'HIGH',
     ttl: '3600s',
-    notification: { channel_id: 'new_orders', sound: 'default' },
+    notification: { channel_id: input.channel || 'new_orders', sound: 'default' },
   };
   if (input.tag) android.notification.tag = input.tag;
-  return {
-    message: {
-      token,
-      notification: { title: input.title, body: input.body },
-      data: input.data,
-      android,
-    },
+  const message = {
+    token,
+    notification: { title: input.title, body: input.body },
+    data: input.data,
+    android,
   };
+  // A browser (the accounts staff on the dashboard, 12 Dec 2026): the
+  // dashboard's service worker (public/push-sw.js) draws it and opens the
+  // link on a tap. Ignored by a phone.
+  if (input.link) {
+    message.data = { ...input.data, link: input.link };
+    message.webpush = {
+      headers: { Urgency: 'high', TTL: '86400' },
+      fcm_options: { link: input.link },
+    };
+  }
+  return { message };
 }
 
 /** Firebase's ways of saying "that phone is gone": the row should be dropped. */

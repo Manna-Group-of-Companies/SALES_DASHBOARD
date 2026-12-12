@@ -21,6 +21,7 @@ import { Alert, Badge, Button, Card, Empty, Icon, Input, Modal, Select, Skeleton
 import { RefreshButton } from '@/components/common/RefreshButton';
 import { useAppSelector } from '@/store/hooks';
 import { selectUser } from '@/store/selectors';
+import { WebPushSwitch } from '@/push/WebPushSwitch';
 import '@/components/layout/layout.css';
 import './accounts.css';
 
@@ -78,6 +79,8 @@ export function ItemRequestsPage() {
       </div>
 
       {error && <Alert tone="danger">{error}</Alert>}
+
+      <WebPushSwitch role={role} />
 
       <Card flush>
         <div className="ir-tools">

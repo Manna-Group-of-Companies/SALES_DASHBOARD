@@ -27,6 +27,9 @@ export const signIn = createAsyncThunk(
 );
 
 export const signOut = createAsyncThunk('auth/signOut', async () => {
+  // This browser stops ringing for the login that is leaving (12 Dec 2026).
+  // Loaded only now, so Firebase stays out of the first page load.
+  await import('@/push/webPush').then((m) => m.forgetWebPush()).catch(() => undefined);
   await Api.auth.logout();
 });
 

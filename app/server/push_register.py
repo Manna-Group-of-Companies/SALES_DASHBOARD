@@ -7,8 +7,10 @@
 #                   platform, app_version (register only, both optional)
 #
 # The phone tells ERPNext where to ring it (2 Dec 2026). The app registers
-# only for a sales manager or the GM (lib/services/push_service.dart), and
-# unregisters on sign-out, so a handed-on phone stops ringing for its old
+# a sales manager, the GM and, from 12 Dec 2026, a rep who can ask for items
+# (lib/services/push_service.dart); the dashboard registers the accounts
+# staff's browser (platform "web", client/src/push/webPush.ts). Both
+# unregister on sign-out, so a handed-on phone stops ringing for its old
 # owner. A token belongs to one phone: registering it again under another
 # login moves it there.
 #
