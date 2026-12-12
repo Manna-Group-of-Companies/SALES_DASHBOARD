@@ -124,7 +124,7 @@ int _editsToStartOf(String w, String s) {
   return least;
 }
 
-/// The strictest level (0 to 4) at which [query] finds this product, or
+/// The strictest level (0 to 5) at which [query] finds this product, or
 /// null when it does not find it at all. An empty search finds everything at
 /// level 0.
 int? productSearchLevel(String query, String name, String code) {
@@ -231,13 +231,22 @@ int? productSearchLevel(String query, String name, String code) {
     return true;
   }
 
-  if (all((w, glued, i) => _isNumber(w)
-      ? runs.contains(w)
-      : (startsAWord(w) ||
-          (glued != null && startsAWord(glued)) ||
-          shortForm(w) ||
-          pattern(w, i)))) {
-    return 0;
+  bool exact(String w, String? glued) =>
+      _isNumber(w)
+          ? runs.contains(w)
+          : (startsAWord(w) ||
+              (glued != null && startsAWord(glued)) ||
+              shortForm(w));
+
+  if (all((w, glued, _) => exact(w, glued))) return 0;
+
+  // Initials and swapped letters only when the words as typed find nothing
+  // (12 Dec 2026): "pm" is the PM pattern, and must not also bring up every
+  // PCTR MANNA item, whose initials it is.
+  if (all((w, glued, i) =>
+      exact(w, glued) ||
+      (!_isNumber(w) && (pattern(w, i) || swappedStartsAWord(w))))) {
+    return 1;
   }
 
   if (all((w, _, i) => _isNumber(w)
@@ -246,16 +255,16 @@ int? productSearchLevel(String query, String name, String code) {
           shortForm(w) ||
           swappedStartsAWord(w) ||
           pattern(w, i)))) {
-    return 1;
+    return 2;
   }
 
   final joined = words.join();
   for (var i = squashed.indexOf(joined);
       i >= 0;
       i = squashed.indexOf(joined, i + 1)) {
-    if (starts.contains(i) && ends.contains(i + joined.length)) return 2;
+    if (starts.contains(i) && ends.contains(i + joined.length)) return 3;
   }
-  if (squashed.contains(joined)) return 3;
+  if (squashed.contains(joined)) return 4;
 
   if (all((w, glued, i) => _isNumber(w)
       ? numberLoose(w)
@@ -265,7 +274,7 @@ int? productSearchLevel(String query, String name, String code) {
           pattern(w, i) ||
           nearAWord(w) ||
           (glued != null && nearAWord(glued))))) {
-    return 4;
+    return 5;
   }
   return null;
 }

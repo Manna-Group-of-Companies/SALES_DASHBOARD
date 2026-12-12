@@ -89,7 +89,7 @@ function editsToStartOf(w: string, s: string): number {
 }
 
 /**
- * The strictest level (0 to 4) at which `query` finds this product, or null
+ * The strictest level (0 to 5) at which `query` finds this product, or null
  * when it does not find it. An empty search finds everything at level 0.
  */
 export function productSearchLevel(query: string, name: string, code: string): number | null {
@@ -157,25 +157,27 @@ export function productSearchLevel(query: string, name: string, code: string): n
   const all = (test: (w: string, g: string | null, i: number) => boolean) =>
     words.every((w, i) => test(w, glued(i), i));
 
-  if (
-    all((w, g, i) =>
-      isNumber(w) ? runs.includes(w) : startsAWord(w) || (g != null && startsAWord(g)) || shortForm(w) || pattern(w, i),
-    )
-  )
-    return 0;
+  const exact = (w: string, g: string | null) =>
+    isNumber(w) ? runs.includes(w) : startsAWord(w) || (g != null && startsAWord(g)) || shortForm(w);
+  if (all((w, g) => exact(w, g))) return 0;
+
+  // Initials and swapped letters only when the words as typed find nothing
+  // (12 Dec 2026): "pm" is the PM pattern, and must not also bring up every
+  // PCTR MANNA item, whose initials it is.
+  if (all((w, g, i) => exact(w, g) || (!isNumber(w) && (pattern(w, i) || swappedStartsAWord(w))))) return 1;
 
   if (
     all((w, _g, i) =>
       isNumber(w) ? numberLoose(w) : squashed.includes(w) || shortForm(w) || swappedStartsAWord(w) || pattern(w, i),
     )
   )
-    return 1;
+    return 2;
 
   const joined = words.join('');
   for (let i = squashed.indexOf(joined); i >= 0; i = squashed.indexOf(joined, i + 1)) {
-    if (starts.has(i) && ends.has(i + joined.length)) return 2;
+    if (starts.has(i) && ends.has(i + joined.length)) return 3;
   }
-  if (squashed.includes(joined)) return 3;
+  if (squashed.includes(joined)) return 4;
 
   if (
     all((w, g, i) =>
@@ -189,7 +191,7 @@ export function productSearchLevel(query: string, name: string, code: string): n
           (g != null && nearAWord(g)),
     )
   )
-    return 4;
+    return 5;
   return null;
 }
 
