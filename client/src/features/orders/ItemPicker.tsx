@@ -29,6 +29,7 @@ import { CATEGORY_LABEL } from '@/domain/types';
 import { isMisconfigured, rollWeight, beltWeight, soldByKg } from '@/domain/productRules';
 import { NONE, poolByItem, shelfAvailable, type Qty } from '@/domain/minimumStock';
 import { Badge, Empty, Input, Segmented, Select } from '@/components/ui';
+import { searchPastFilters } from '@/domain/productSearch';
 import './orders.css';
 
 /**
@@ -133,7 +134,7 @@ export function ItemPicker({
     return { stocked, available, make: items.length - stocked };
   }, [items, byItem]);
 
-  const results = useMemo(() => {
+  const { items: results, pastFilters } = useMemo(() => {
     let list = items;
 
     if (category) list = list.filter((i) => i.category === category);
@@ -148,17 +149,16 @@ export function ItemPicker({
       });
     }
 
-    const q = query.trim().toLowerCase();
-    if (q) {
-      // Every word must appear somewhere, so "126 eagle" narrows rather than
-      // widening — these codes are long and share most of their words.
-      const words = q.split(/\s+/);
-      list = list.filter((i) => {
-        const hay = `${i.code} ${i.name} ${i.itemGroup ?? ''} ${i.sapCode ?? ''}`.toLowerCase();
-        return words.every((w) => hay.includes(w));
-      });
-    }
-    return list;
+    // The one product search both apps use (domain/productSearch.ts):
+    // short forms, sizes however written, a spelling mistake. When the
+    // category or stock filter leaves it nothing, it looks past them.
+    return searchPastFilters(
+      query,
+      items,
+      list,
+      (i) => i.name,
+      (i) => `${i.code} ${i.sapCode ?? ''} ${i.itemGroup ?? ''}`,
+    );
   }, [items, category, stock, knowStock, byItem, query]);
 
   /** Reset paging whenever the filters change, or page 3 of nothing shows. */
@@ -224,6 +224,10 @@ export function ItemPicker({
       {loading && <Empty icon="◔" title="Loading items…" />}
 
       {!loading && results.length === 0 && <Empty icon="—" title="No matching items" />}
+
+      {!loading && pastFilters && (
+        <p className="tiny dim">Nothing under the chosen filters, so these are from all items.</p>
+      )}
 
       {!loading && results.length > 0 && (
         <div className="pick__list">

@@ -6,6 +6,7 @@
 import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Badge, Card, Icon, Skeleton } from '@/components/ui';
+import { bestSearchMatches } from '@/domain/productSearch';
 import { byProduct } from './productSales';
 import { ReportHead, kgText, money, plural, stockState, useReportFilters, useSoldLines, useStock } from './shared';
 import '@/components/layout/layout.css';
@@ -29,8 +30,8 @@ export function ProductsListPage() {
   };
   const soldOut = loaded && !failed ? products.filter((p) => stockState(stock.get(p.itemCode), true).label === 'Sold out').length : 0;
 
-  const needle = q.trim().toLowerCase();
-  const shown = needle ? products.filter((p) => `${p.itemName} ${p.itemCode}`.toLowerCase().includes(needle)) : products;
+  // The one product search both apps use (domain/productSearch.ts).
+  const shown = bestSearchMatches(q, products, (p) => p.itemName, (p) => p.itemCode);
   const open = (code: string) => navigate(`/product-sales/products/${encodeURIComponent(code)}${f.query}`);
 
   return (

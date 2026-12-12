@@ -45,6 +45,7 @@ import { Tile } from '@/components/common/Tile';
 import { RefreshButton } from '@/components/common/RefreshButton';
 import { SapRefreshPanel, type SapRefreshTarget } from '@/components/common/SapRefreshPanel';
 import { ExportButton } from '@/features/reports/ExportButton';
+import { bestSearchMatches } from '@/domain/productSearch';
 import '@/components/layout/layout.css';
 import '@/features/hr/attendance.css';
 import '@/features/orders/orders.css';
@@ -150,8 +151,9 @@ export function SalesStockPage() {
     if (quality) list = list.filter((x) => parseItemName(x.label).quality === quality);
     if (pattern) list = list.filter((x) => parseItemName(x.label).pattern === pattern);
 
-    const q = query.trim().toLowerCase();
-    if (q) list = list.filter((x) => `${x.label} ${x.s.itemCode}`.toLowerCase().includes(q));
+    // The one product search both apps use (domain/productSearch.ts), as the
+    // phone's stock list does.
+    list = bestSearchMatches(query, list, (x) => x.label, (x) => x.s.itemCode);
 
     /*
      * By name, because the reader is looking something up. This sorted oldest

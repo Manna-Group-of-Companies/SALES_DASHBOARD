@@ -180,8 +180,13 @@ void main() {
       expect(codes(narrow(visible, query: 'silver 120')), ['I-20001']);
     });
 
-    test('what was typed is matched as one piece, as on the dashboard', () {
-      expect(codes(narrow(visible, query: 'silver ajax')), isEmpty);
+    // 12 Dec 2026: "silver ajax" found nothing, because what was typed was
+    // matched as one piece. The search is now the order screen's.
+    test('words are found wherever they are in the name, as on the order screen',
+        () {
+      expect(codes(narrow(visible, query: 'silver ajax')), ['I-20001']);
+      expect(codes(narrow(visible, query: 'si 120')), ['I-20001']);
+      expect(codes(narrow(visible, query: 'silvr ajax')), ['I-20001']);
     });
 
     test('spaces around what was typed are ignored', () {

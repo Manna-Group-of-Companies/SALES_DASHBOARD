@@ -436,10 +436,24 @@ class _OrderScreenState extends State<OrderScreen> {
         hasSapRate: _sapRates[line.product.code] != null,
       );
 
-  List<OrderLine> get _filtered {
-    final qq = _q.trim().toLowerCase();
-    final shown = _lines.where((l) {
-      if (!_sapVisible(l)) return false;
+  List<OrderLine> get _filtered => _search.lines;
+
+  /// What the search shows, and whether it had to look past the category
+  /// and stock pickers to find it.
+  ///
+  /// Only the products found at the strictest level that found any — see
+  /// core/product_search.dart. "bl 34 12" shows the 34*12 item alone, and a
+  /// half-typed "13" still shows the 130s rather than nothing.
+  ///
+  /// 12 Dec 2026, the user: whatever product is searched, it must come up. A
+  /// picker left on Bonding Gum from the last order hid the tread rubber the
+  /// rep was typing, and "No matching products" read as "we do not make it".
+  /// So when the pickers leave the search nothing, it searches the whole
+  /// catalogue instead and the screen says so. Never past [_sapVisible]: an
+  /// item that rule hides cannot be ordered at all.
+  ({List<OrderLine> lines, bool pastPickers}) get _search {
+    final visible = _lines.where(_sapVisible).toList();
+    final picked = visible.where((l) {
       if (_categoryFilter != null && l.product.category != _categoryFilter) {
         return false;
       }
@@ -449,11 +463,15 @@ class _OrderScreenState extends State<OrderScreen> {
       }
       return true;
     }).toList();
-    // Only the products found at the strictest level that found any — see
-    // core/product_search.dart. "bl 34 12" shows the 34*12 item alone, and
-    // a half-typed "13" still shows the 130s rather than nothing.
-    return bestSearchMatches(qq, shown,
+    List<OrderLine> find(List<OrderLine> from) => bestSearchMatches(_q, from,
         name: (l) => l.product.name, code: (l) => l.product.code);
+    final found = find(picked);
+    final narrowed = _categoryFilter != null || _stockFilter != null;
+    if (found.isNotEmpty || !narrowed || _q.trim().isEmpty) {
+      return (lines: found, pastPickers: false);
+    }
+    final everywhere = find(visible);
+    return (lines: everywhere, pastPickers: everywhere.isNotEmpty);
   }
 
   /// Item codes that were on the order when this edit began.
@@ -480,8 +498,9 @@ class _OrderScreenState extends State<OrderScreen> {
       ProductCategory.other,
     ];
     final out = <ProductCategory, List<OrderLine>>{};
+    final filtered = _filtered;
     for (final c in order) {
-      final rows = _filtered
+      final rows = filtered
           .where((l) =>
               l.product.category == c && !_openedWith.contains(l.product.code))
           .toList();
@@ -1233,6 +1252,17 @@ class _OrderScreenState extends State<OrderScreen> {
               }
               return ListView(
                 children: [
+                  if (!catalogueHidden && _search.pastPickers)
+                    Container(
+                      width: double.infinity,
+                      color: const Color(0xFFFFF8E1),
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 16, vertical: 10),
+                      child: const Text(
+                          'Nothing under the chosen filters, so these are '
+                          'from all products.',
+                          style: TextStyle(fontSize: 13)),
+                    ),
                   // The blue note on SAP-priced items ("priced from SAP and
                   // locked", the read time, a customer-code mismatch) was
                   // removed on 12 Nov 2026 at the user's request: the locked

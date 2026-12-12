@@ -1,11 +1,42 @@
 // The order screen's search: the short forms reps say at the counter, and
 // sizes that find the one item typed.
 
+import 'dart:convert';
+import 'dart:io';
+
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:manna_field_sales/core/product_search.dart';
 
 void main() {
+  // The rule both apps hold to (client/src/domain/productSearch.ts reads the
+  // same cases). 12 Dec 2026, the user: whatever product is searched,
+  // however it is typed, it must come up.
+  group('shared/fixtures/product_search.json', () {
+    final fx = json.decode(
+            File('../shared/fixtures/product_search.json').readAsStringSync())
+        as Map<String, dynamic>;
+    final catalogue = [
+      for (final c in fx['catalogue'] as List) c as Map<String, dynamic>
+    ];
+
+    test('the short forms are the ones the dashboard knows', () {
+      expect(kSearchShortForms, {
+        for (final e in (fx['short_forms'] as Map).entries)
+          e.key as String: [for (final l in e.value as List) l as String]
+      });
+    });
+
+    for (final c in fx['cases'] as List) {
+      final q = c['query'] as String;
+      test('"$q": ${c['why']}', () {
+        final shown = bestSearchMatches(q, catalogue,
+            name: (i) => i['name'] as String, code: (i) => i['code'] as String);
+        expect([for (final i in shown) i['code']], c['shown']);
+      });
+    }
+  });
+
   const bp = 'TREAD RUBBER PRECURED BLACK PEARL 130 VK 90';
   const pl = 'PCTR MANNA BLUE AJAX 102 60 (PLATINUM)';
   const bg = 'BONDING GUM 1KG';

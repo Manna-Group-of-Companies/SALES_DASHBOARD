@@ -14,6 +14,7 @@
 //
 // Best-effort, as on the dashboard: the report stands without it.
 
+import 'package:manna_field_sales/core/product_search.dart';
 import 'package:manna_field_sales/core/stock_list_view.dart'
     show describeStock, hasStock;
 import 'package:manna_field_sales/models/min_stock.dart';
@@ -95,14 +96,14 @@ String productsSoldLine(int products, String month, int soldOut) =>
     '$products product${products == 1 ? '' : 's'} sold in $month'
     '${soldOut > 0 ? '; $soldOut of them sold out today' : ''}.';
 
-/// Whether the products list's search finds a product: anywhere in its name
-/// or code, ignoring case, as on the dashboard. Not the order screen's search
-/// (core/product_search.dart), whose short forms the dashboard's list lacks.
-bool soldProductMatches(String query, String itemName, String itemCode) {
-  final needle = query.trim().toLowerCase();
-  if (needle.isEmpty) return true;
-  return '${_text(itemName)} ${_text(itemCode)}'.toLowerCase().contains(needle);
-}
+/// The products the list's search finds: the one search every product box
+/// uses (core/product_search.dart), as the dashboard's Products list does
+/// since 12 Dec 2026 — until then both matched the search as one exact piece
+/// of text, so "bp" or "platnum" found nothing.
+List<T> soldProductsFound<T>(String query, List<T> products,
+        {required String Function(T) name, required String Function(T) code}) =>
+    bestSearchMatches(query, products,
+        name: (p) => _text(name(p)), code: (p) => _text(code(p)));
 
 /// Frappe reads an unset field back as null, '' or the string 'null'.
 String _text(String s) => s.trim() == 'null' ? '' : s;

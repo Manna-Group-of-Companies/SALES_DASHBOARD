@@ -1,0 +1,67 @@
+{
+  "about": "How every product search box finds a product, on the phone and on the dashboard. The user, 19 Nov 2026 and again 12 Dec 2026: whatever product is searched, however it is typed, that product must come up - it is a must. On 12 Dec 2026 'polygold' found nothing (the items are spelt POLYCOLD), 'platnum' found nothing, and the dashboard and the stock and product-sales lists still matched the search as one exact piece of text.",
+
+  "the_rule": "The search is tried at five levels, strictest first, and the list shows only the products found at the strictest level that found any. 0 exact: a number is a whole number in the name; letters start a word of the name (spaces in the name or the search ignored: 'blackpearl', 'tread rubber' for TREADRUBBER), or are a short form. 1 loose: a number is inside a number (13 -> 130); letters are anywhere. 2 joined: the whole search with spaces and symbols dropped is in the name the same way, from the start of a word to the end of one ('3412' -> 34*12, not 34*120). 3 joined anywhere ('341' while typing 3412). 4 near: a word of 4 letters or more may have one letter wrong, missing, extra or swapped (two from 8 letters) at the start of a word of the name. Numbers are never guessed at: 34*14 is a different item from 34*12.",
+
+  "which_way_it_fails": "Towards showing. A search that finds nothing exactly still shows what it nearly found, rather than an empty list that tells the rep the product does not exist. The levels keep that from costing a precise search anything: 'bl 34 12' still shows the one item.",
+
+  "short_forms": {
+    "pl": ["platinum"],
+    "bp": ["black pearl"],
+    "bg": ["bonding gum"],
+    "si": ["silver"],
+    "md": ["medium"],
+    "pg": ["poly gold", "polycold"],
+    "dm": ["diamond"]
+  },
+
+  "catalogue": [
+    { "code": "I-1001", "name": "TREAD RUBBER HOT BLACK 34*12" },
+    { "code": "I-1002", "name": "TREAD RUBBER HOT BLACK 34*14" },
+    { "code": "I-1003", "name": "TREAD RUBBER HOT BLACK 134*12" },
+    { "code": "I-1004", "name": "TREAD RUBBER HOT BLACK 34*120" },
+    { "code": "I-1005", "name": "TREAD RUBBER HOT PLATINUM 34*12" },
+    { "code": "I-1006", "name": "TREAD RUBBER PRECURED BLACK PEARL 130 VK 90" },
+    { "code": "I-1007", "name": "TREAD RUBBER HOT POLYCOLD 40*15" },
+    { "code": "I-1008", "name": "TREADRUBBER PRECURED PRECURED PLATINUM 102 RK 120" },
+    { "code": "I-1009", "name": "BONDING GUM 1KG" },
+    { "code": "I-1010", "name": "TREAD RUBBER PRECURED PLATINUM 215 R 2 130" },
+    { "code": "I-1011", "name": "TREAD RUBBER PRECURED SILVER 187 SL 110" }
+  ],
+
+  "cases": [
+    { "why": "an empty search lists everything", "query": "  ", "shown": ["I-1001", "I-1002", "I-1003", "I-1004", "I-1005", "I-1006", "I-1007", "I-1008", "I-1009", "I-1010", "I-1011"] },
+    { "why": "19 Nov 2026: a size typed is that size only - not 134*12, 34*14 or 34*120", "query": "bl 34 12", "shown": ["I-1001"] },
+    { "why": "x, *, 'by' or a space between the sizes all read the same", "query": "34x12", "shown": ["I-1001", "I-1005"] },
+    { "why": "x, *, 'by' or a space between the sizes all read the same", "query": "34 X 12", "shown": ["I-1001", "I-1005"] },
+    { "why": "x, *, 'by' or a space between the sizes all read the same", "query": "34*12", "shown": ["I-1001", "I-1005"] },
+    { "why": "x, *, 'by' or a space between the sizes all read the same", "query": "34 by 12", "shown": ["I-1001", "I-1005"] },
+    { "why": "half way through typing 34x12 - the x is a separator, not a word to look for", "query": "34x", "shown": ["I-1001", "I-1002", "I-1004", "I-1005"] },
+    { "why": "the sizes in either order", "query": "12 34", "shown": ["I-1001", "I-1005"] },
+    { "why": "a size with no space - 34*12, not the 34*120 that merely contains 3412", "query": "3412", "shown": ["I-1001", "I-1005"] },
+    { "why": "half a size while typing still shows something", "query": "341", "shown": ["I-1001", "I-1002", "I-1003", "I-1004", "I-1005"] },
+    { "why": "half a number while typing ('13' on the way to 130) shows the numbers it starts", "query": "13", "shown": ["I-1003", "I-1006", "I-1010"] },
+    { "why": "a short form glued to a size", "query": "bp130", "shown": ["I-1006"] },
+    { "why": "a short form with a size", "query": "pl 34 12", "shown": ["I-1005"] },
+    { "why": "pg finds the Poly Gold items spelt POLYCOLD", "query": "pg 40", "shown": ["I-1007"] },
+    { "why": "12 Dec 2026: 'polygold' found nothing, because the items are spelt POLYCOLD", "query": "polygold", "shown": ["I-1007"] },
+    { "why": "12 Dec 2026: two words, one letter off what the name says", "query": "poly gold 40", "shown": ["I-1007"] },
+    { "why": "a spelling mistake still finds the product", "query": "platnum 34 12", "shown": ["I-1005"] },
+    { "why": "two letters swapped", "query": "paltinum", "shown": ["I-1005", "I-1008", "I-1010"] },
+    { "why": "a spelling mistake in a grade of two words", "query": "blak pearl", "shown": ["I-1006"] },
+    { "why": "a spelling mistake is not reached for when the search is right", "query": "platinum", "shown": ["I-1005", "I-1008", "I-1010"] },
+    { "why": "capitals and small letters are the same", "query": "PLATINUM 102", "shown": ["I-1008"] },
+    { "why": "the grade written as one word finds it written as two", "query": "blackpearl", "shown": ["I-1006"] },
+    { "why": "two words find a name that glues them together (TREADRUBBER), at the same level as the rest", "query": "tread rubber platinum", "shown": ["I-1005", "I-1008", "I-1010"] },
+    { "why": "part of a word, not only its start", "query": "tinum", "shown": ["I-1005", "I-1008", "I-1010"] },
+    { "why": "a grade and a size", "query": "black 34", "shown": ["I-1001", "I-1002", "I-1004"] },
+    { "why": "the item code, with or without its prefix", "query": "i-1006", "shown": ["I-1006"] },
+    { "why": "the item code, with or without its prefix", "query": "1006", "shown": ["I-1006"] },
+    { "why": "a pattern written with a space in the name, typed without one", "query": "215 r2", "shown": ["I-1010"] },
+    { "why": "a unit glued to its number", "query": "gum 1 kg", "shown": ["I-1009"] },
+    { "why": "the short form for Bonding Gum", "query": "bg", "shown": ["I-1009"] },
+    { "why": "si finds Silver", "query": "si 187", "shown": ["I-1011"] },
+    { "why": "a wrong size is not guessed at - 34*16 is not 34*12", "query": "black 34 16", "shown": [] },
+    { "why": "something in no name still finds nothing", "query": "zzz", "shown": [] }
+  ]
+}

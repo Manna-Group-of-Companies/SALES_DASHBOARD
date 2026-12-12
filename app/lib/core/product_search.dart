@@ -1,24 +1,38 @@
-// How the order screen's search box matches a product.
+// How every product search box matches a product — the order screen, Add
+// products, the stock list and the product-sales list. The dashboard has the
+// same rule in client/src/domain/productSearch.ts, and both are held to
+// shared/fixtures/product_search.json.
 //
-// Two things the user asked for on 19 Nov 2026, which pull against each
-// other:
+// What the user asked for, on 19 Nov 2026 and again on 12 Dec 2026, which
+// pulls two ways:
 //
 //  * "bl 34 12" must show the 34*12 item only — not 134*12, 34*14, 34*120.
-//  * However the rep types it, the product must still show: half a number
-//    while typing ("13" on the way to 130), no spaces ("3412", "bp130"),
-//    "34x12", "34*12", capitals, a short form for the grade.
+//  * Whatever product is searched, however it is typed, it must come up:
+//    half a number while typing ("13" on the way to 130), no spaces ("3412",
+//    "bp130", "blackpearl"), "34x12", "34*12", capitals, a short form for the
+//    grade, a spelling mistake ("platnum"), a grade spelt another way in the
+//    item master ("polygold" for POLYCOLD).
 //
-// So the search is tried at three levels, strictest first, and the screen
-// shows only the products found at the strictest level that found anything
+// So the search is tried at five levels, strictest first, and the list shows
+// only the products found at the strictest level that found anything
 // ([productSearchLevel]). A precise search gets the precise answer; a loose
-// one still gets something rather than an empty screen.
+// one still gets something rather than an empty screen, which would tell the
+// rep the product does not exist.
 //
-//  0. Exact: a number matches a whole number in the name; letters match the
-//     start of a word, or stand for a grade through the short forms below.
-//  1. Loose: a number matches anywhere inside a number ("13" → 130, 113);
-//     letters match anywhere in the name.
-//  2. Squashed: the whole search, spaces and symbols dropped, is somewhere
-//     in the name with its spaces and symbols dropped ("3412" → 34*12).
+//  0. Exact: a number is a whole number in the name; letters start a word of
+//     the name (the name's spaces ignored, so "blackpearl" and "hotblack"
+//     find "BLACK PEARL" and "HOT BLACK", and "tread rubber" finds
+//     "TREADRUBBER"), or stand for a grade through the short forms below.
+//  1. Loose: a number is inside a number ("13" → 130, 113); letters are
+//     anywhere in the name.
+//  2. Joined: the whole search, spaces and symbols dropped, is in the name
+//     the same way, from the start of a word to the end of one ("3412" →
+//     34*12, not 34*120).
+//  3. Joined anywhere ("341" on the way to 3412).
+//  4. Near: a word of four letters or more may have one letter wrong,
+//     missing, extra or swapped — two from eight letters — at the start of a
+//     word of the name. Numbers are never guessed at: 34*14 is a different
+//     item from 34*12, and showing it for "34 12" sells the wrong thing.
 //
 // The name and the search are both cut into runs of letters and runs of
 // digits, so "34*12", "34 X 12", "34x12" and "130VK" all read the same way.
@@ -26,7 +40,8 @@
 /// Short form → what it stands for, lower case. A grade spelt more than one
 /// way in the item master gets every spelling: "POLYCOLD" is how some
 /// Poly Gold items were imported. Add a grade here when the reps start using
-/// a new abbreviation.
+/// a new abbreviation — and in shared/fixtures/product_search.json and the
+/// dashboard's copy, which are tested against this one.
 const Map<String, List<String>> kSearchShortForms = {
   'pl': ['platinum'],
   'bp': ['black pearl'],
@@ -39,52 +54,155 @@ const Map<String, List<String>> kSearchShortForms = {
 
 final RegExp _runs = RegExp(r'[a-z]+|\d+');
 final RegExp _digits = RegExp(r'^\d+$');
-final RegExp _notAlnum = RegExp(r'[^a-z0-9]');
 
 List<String> _runsOf(String s) =>
     _runs.allMatches(s.toLowerCase()).map((m) => m.group(0)!).toList();
 
-/// The search as words. The "x" in "34x12" / "34 x 12" is the size's
-/// separator, not a word to look for, and is dropped.
+bool _isNumber(String w) => _digits.hasMatch(w);
+
+/// The words between two sizes that only separate them: "34x12", "34 X 12",
+/// "34 by 12".
+const _sizeSeparators = {'x', 'by'};
+
+/// The search as words, with the size separators dropped — the one at the
+/// end too, since "34x" is a rep half way through "34x12".
 List<String> _queryWords(String query) {
   final r = _runsOf(query);
   return [
     for (var i = 0; i < r.length; i++)
-      if (!(r[i] == 'x' &&
+      if (!(_sizeSeparators.contains(r[i]) &&
           i > 0 &&
-          i < r.length - 1 &&
-          _digits.hasMatch(r[i - 1]) &&
-          _digits.hasMatch(r[i + 1])))
+          _isNumber(r[i - 1]) &&
+          (i == r.length - 1 || _isNumber(r[i + 1]))))
         r[i],
   ];
 }
 
-/// The strictest level (0, 1 or 2) at which [query] finds this product, or
+/// How many letters a word may have wrong and still be read as meant.
+int _slack(String w) => w.length >= 8 ? 2 : (w.length >= 4 ? 1 : 0);
+
+/// The fewest single-letter edits (a letter changed, dropped, added, or two
+/// swapped) that turn [w] into the start of [s].
+int _editsToStartOf(String w, String s) {
+  final n = w.length;
+  final m = s.length < n + 2 ? s.length : n + 2;
+  // d[i][j]: edits from w[0..i) to s[0..j).
+  final d = List.generate(n + 1, (i) => List<int>.filled(m + 1, 0));
+  for (var i = 0; i <= n; i++) {
+    d[i][0] = i;
+  }
+  for (var j = 0; j <= m; j++) {
+    d[0][j] = j;
+  }
+  for (var i = 1; i <= n; i++) {
+    for (var j = 1; j <= m; j++) {
+      final cost = w.codeUnitAt(i - 1) == s.codeUnitAt(j - 1) ? 0 : 1;
+      var best = d[i - 1][j] + 1;
+      if (d[i][j - 1] + 1 < best) best = d[i][j - 1] + 1;
+      if (d[i - 1][j - 1] + cost < best) best = d[i - 1][j - 1] + cost;
+      if (i > 1 &&
+          j > 1 &&
+          w.codeUnitAt(i - 1) == s.codeUnitAt(j - 2) &&
+          w.codeUnitAt(i - 2) == s.codeUnitAt(j - 1) &&
+          d[i - 2][j - 2] + 1 < best) {
+        best = d[i - 2][j - 2] + 1;
+      }
+      d[i][j] = best;
+    }
+  }
+  var least = d[n][0];
+  for (var j = 1; j <= m; j++) {
+    if (d[n][j] < least) least = d[n][j];
+  }
+  return least;
+}
+
+/// The strictest level (0 to 4) at which [query] finds this product, or
 /// null when it does not find it at all. An empty search finds everything at
 /// level 0.
 int? productSearchLevel(String query, String name, String code) {
-  final hay = '$name $code'.toLowerCase();
-  final runs = _runsOf(hay);
-  final squashed = hay.replaceAll(_notAlnum, '');
   final words = _queryWords(query);
   if (words.isEmpty) return 0;
+
+  final runs = _runsOf('$name $code');
+  final squashed = runs.join();
+  // Where each word of the name starts, and where each ends, in [squashed].
+  final starts = <int>{};
+  final ends = <int>{};
+  var at = 0;
+  for (final r in runs) {
+    starts.add(at);
+    at += r.length;
+    ends.add(at);
+  }
+
+  bool startsAWord(String w) {
+    for (final s in starts) {
+      if (squashed.startsWith(w, s)) return true;
+    }
+    return false;
+  }
 
   bool shortForm(String w) =>
       kSearchShortForms[w]
           ?.any((l) => squashed.contains(l.replaceAll(' ', ''))) ??
       false;
 
-  final exact = words.every((w) => _digits.hasMatch(w)
+  bool nearAWord(String w) {
+    final slack = _slack(w);
+    if (slack == 0) return false;
+    for (final s in starts) {
+      if (_editsToStartOf(w, squashed.substring(s)) <= slack) return true;
+    }
+    return false;
+  }
+
+  /// The letter word before word [i] in the search, glued to it — "tread
+  /// rubber" read as "treadrubber" — or null when the word before is a
+  /// number or there is none.
+  String? gluedToPrevious(int i) =>
+      i > 0 && !_isNumber(words[i - 1]) ? words[i - 1] + words[i] : null;
+
+  bool numberLoose(String w) =>
+      runs.any((r) => _isNumber(r) && r.contains(w));
+
+  bool all(bool Function(String w, String? glued) test) {
+    for (var i = 0; i < words.length; i++) {
+      if (!test(words[i], gluedToPrevious(i))) return false;
+    }
+    return true;
+  }
+
+  if (all((w, glued) => _isNumber(w)
       ? runs.contains(w)
-      : (runs.any((r) => r.startsWith(w)) || shortForm(w)));
-  if (exact) return 0;
+      : (startsAWord(w) ||
+          (glued != null && startsAWord(glued)) ||
+          shortForm(w)))) {
+    return 0;
+  }
 
-  final loose = words.every((w) => _digits.hasMatch(w)
-      ? runs.any((r) => _digits.hasMatch(r) && r.contains(w))
-      : (squashed.contains(w) || shortForm(w)));
-  if (loose) return 1;
+  if (all((w, _) => _isNumber(w)
+      ? numberLoose(w)
+      : (squashed.contains(w) || shortForm(w)))) {
+    return 1;
+  }
 
-  if (squashed.contains(words.join())) return 2;
+  final joined = words.join();
+  for (var i = squashed.indexOf(joined);
+      i >= 0;
+      i = squashed.indexOf(joined, i + 1)) {
+    if (starts.contains(i) && ends.contains(i + joined.length)) return 2;
+  }
+  if (squashed.contains(joined)) return 3;
+
+  if (all((w, glued) => _isNumber(w)
+      ? numberLoose(w)
+      : (squashed.contains(w) ||
+          shortForm(w) ||
+          nearAWord(w) ||
+          (glued != null && nearAWord(glued))))) {
+    return 4;
+  }
   return null;
 }
 
@@ -93,16 +211,20 @@ bool productMatchesSearch(String query, String name, String code) =>
     productSearchLevel(query, name, code) != null;
 
 /// The items [query] finds, keeping only those found at the strictest level
-/// that found any — what both the order screen and the Add products page
-/// show. Everything, in its own order, when the search is empty.
+/// that found any — what every product search box shows. Everything, in its
+/// own order, when the search is empty. Always a new list the caller may
+/// sort.
 List<T> bestSearchMatches<T>(String query, List<T> items,
     {required String Function(T) name, required String Function(T) code}) {
-  if (query.trim().isEmpty) return items;
-  final levels = <T, int?>{
-    for (final i in items) i: productSearchLevel(query, name(i), code(i))
-  };
-  final found = levels.values.whereType<int>();
-  if (found.isEmpty) return const [];
+  if (_queryWords(query).isEmpty) return List.of(items);
+  final levels = <int?>[
+    for (final i in items) productSearchLevel(query, name(i), code(i))
+  ];
+  final found = levels.whereType<int>();
+  if (found.isEmpty) return <T>[];
   final best = found.reduce((a, b) => a < b ? a : b);
-  return items.where((i) => levels[i] == best).toList();
+  return [
+    for (var k = 0; k < items.length; k++)
+      if (levels[k] == best) items[k]
+  ];
 }

@@ -12,6 +12,7 @@
 // there are and never what they weigh.
 
 import 'package:manna_field_sales/core/item_naming.dart';
+import 'package:manna_field_sales/core/product_search.dart';
 import 'package:manna_field_sales/models/min_stock.dart';
 
 /// The list's filters. [sellable] is what the page opens on.
@@ -146,8 +147,7 @@ List<MinStockDetail> filterStock(
   required String pattern,
   required String query,
 }) {
-  final q = query.trim().toLowerCase();
-  final out = visible.where((d) {
+  final narrowed = visible.where((d) {
     final stocked = hasStock(d.stock);
     if (filter == StockFilter.sellable && !stocked) return false;
     if (filter == StockFilter.noneLeft && stocked) return false;
@@ -157,8 +157,13 @@ List<MinStockDetail> filterStock(
       if (quality.isNotEmpty && p.quality != quality) return false;
       if (pattern.isNotEmpty && p.pattern != pattern) return false;
     }
-    return q.isEmpty || '$label ${d.stock.itemCode}'.toLowerCase().contains(q);
+    return true;
   }).toList();
+  // The search every product box uses (core/product_search.dart), as the
+  // dashboard's Stock page does. Until 12 Dec 2026 both matched what was
+  // typed as one piece, so "silver ajax", "bp" or "platnum" found nothing.
+  final out = bestSearchMatches(query, narrowed,
+      name: stockLabel, code: (d) => d.stock.itemCode);
   out.sort((a, b) {
     final byName =
         stockLabel(a).toLowerCase().compareTo(stockLabel(b).toLowerCase());

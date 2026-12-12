@@ -188,10 +188,8 @@ class _GMProductSalesScreenState extends State<GMProductSalesScreen> {
   Widget _overview(List<SoldLine> lines, StockToday stock) {
     final products = byProduct(lines, _measure);
     final month = '${_months[_mi]} $_year';
-    final shown = [
-      for (final p in products)
-        if (soldProductMatches(_search.text, p.itemName, p.itemCode)) p
-    ];
+    final shown = soldProductsFound(_search.text, products,
+        name: (p) => p.itemName, code: (p) => p.itemCode);
     final soldOut = stock.soldOut(products.map((p) => p.itemCode));
     final days = byDay(lines, _from, _to);
     final picks = bestAndSlowest(days, _measure);

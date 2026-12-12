@@ -948,3 +948,27 @@ approves, the sales manager pushes" (24 Sep) and the two-button choice of
   "Approve (back to the manager)".
 - An order already at `Pending Final Approval` is unchanged: the Manager's
   Push to SAP, the GM's Push to SAP, or the GM's Withdraw.
+
+## Product search: one rule, every search box (12 Dec 2026)
+
+The user: whatever product is searched, however it is typed, it must come
+up. Until now only the phone's order screen had a forgiving search; the
+dashboard and the phone's stock and product-sales lists matched what was
+typed as one piece, so "bp", "silver ajax", "platnum" or "polygold" (the
+items are spelt POLYCOLD) found nothing.
+
+- **The rule is shared** and held by `shared/fixtures/product_search.json`:
+  `app/lib/core/product_search.dart` and `client/src/domain/productSearch.ts`
+  both run its cases. Five levels, strictest first, and a list shows only
+  what the strictest level found: exact words and whole numbers, then parts
+  of them, then the search with its spaces dropped, then one or two letters
+  wrong. Numbers are never guessed at — 34*14 is not 34*12.
+- **Used by** the phone's order screen, Add products, stock list and the
+  GM's product sales; the dashboard's item picker, Take order, Products and
+  Stock.
+- **Past the filters.** On the order screen, the item picker and Take
+  order, a search that the category or stock filter leaves empty searches
+  everything instead and says so. Never past the SAP catalogue rule
+  (`sap_catalogue_visibility.json`): an item that hides cannot be ordered.
+  The stock lists keep their filters, as a filter there is the question.
+- A new short form goes in the fixture's `short_forms` and both copies.

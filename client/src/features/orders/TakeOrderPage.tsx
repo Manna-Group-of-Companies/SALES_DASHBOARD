@@ -17,6 +17,7 @@
 import { useCallback, useMemo, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { canStartOrder, NO_ROUTE_MESSAGE } from '@/domain/sales';
+import { searchPastFilters } from '@/domain/productSearch';
 import type { OrderItem, Product, ProductCategory } from '@/domain/types';
 import { CATEGORY_LABEL } from '@/domain/types';
 import {
@@ -148,14 +149,19 @@ export function TakeOrderPage() {
     return list;
   }, [selected, stockForMe, deliveryDate]);
 
-  const filtered = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    return products.filter((p) => {
-      if (tab !== 'ALL' && p.category !== tab) return false;
-      if (!q) return true;
-      return `${p.name} ${p.code} ${p.size ?? ''}`.toLowerCase().includes(q);
-    });
-  }, [products, tab, search]);
+  // The one product search both apps use (domain/productSearch.ts); a tab
+  // that leaves the search nothing is looked past, and the page says so.
+  const { items: filtered, pastFilters } = useMemo(
+    () =>
+      searchPastFilters(
+        search,
+        products,
+        products.filter((p) => tab === 'ALL' || p.category === tab),
+        (p) => p.name,
+        (p) => `${p.code} ${p.size ?? ''}`,
+      ),
+    [products, tab, search],
+  );
 
   const grouped = useMemo(() => {
     const map = new Map<ProductCategory, Product[]>();
@@ -296,6 +302,7 @@ export function TakeOrderPage() {
           </div>
 
           <Card flush>
+            {pastFilters && <p className="tiny dim">Nothing under this tab, so these are from all products.</p>}
             {grouped.length === 0 && (
               <Empty icon="🔍" title="No matching products">
                 Try a different search or category.

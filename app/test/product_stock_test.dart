@@ -131,28 +131,39 @@ void main() {
       expect(productsSoldLine(0, 'Dec 2026', 0), '0 products sold in Dec 2026.');
     });
 
+    List<String> found(String q, List<(String, String)> products) => [
+          for (final p in soldProductsFound(q, products,
+              name: (p) => p.$1, code: (p) => p.$2))
+            p.$2
+        ];
+    const pearl = ('Tread Rubber Precured Black Pearl 156', 'I-11672');
+    const plat = ('Tread Rubber Precured Platinum 156', 'I-11673');
+
     test('the search finds a product by its name or its code, ignoring case', () {
-      const name = 'Tread Rubber Precured Black Pearl 156';
-      expect(soldProductMatches('black PEARL', name, 'I-11672'), isTrue);
-      expect(soldProductMatches('i-1167', name, 'I-11672'), isTrue);
-      expect(soldProductMatches('  156  ', name, 'I-11672'), isTrue);
-      expect(soldProductMatches('platinum', name, 'I-11672'), isFalse);
+      expect(found('black PEARL', [pearl, plat]), ['I-11672']);
+      expect(found('i-1167', [pearl, plat]), ['I-11672', 'I-11673']);
+      expect(found('  156  ', [pearl, plat]), ['I-11672', 'I-11673']);
+      expect(found('silver', [pearl, plat]), isEmpty);
     });
 
     test('an empty search finds every product', () {
-      expect(soldProductMatches('', 'Tread', 'I-1'), isTrue);
-      expect(soldProductMatches('   ', 'Tread', 'I-1'), isTrue);
+      expect(found('', [pearl, plat]), ['I-11672', 'I-11673']);
+      expect(found('   ', [pearl, plat]), ['I-11672', 'I-11673']);
     });
 
-    test("the search matches what is typed, without the order screen's short forms",
+    // 12 Dec 2026: this list matched the search as typed, so the short forms
+    // and a misspelt grade found nothing here while the order screen found
+    // them.
+    test("the search is the order screen's: short forms and spelling mistakes",
         () {
-      expect(soldProductMatches('bp', 'Black Pearl 156', 'I-11672'), isFalse);
+      expect(found('bp', [pearl, plat]), ['I-11672']);
+      expect(found('platnum', [pearl, plat]), ['I-11673']);
     });
 
     test('a code Frappe read back as the string null is not searched as one',
         () {
-      expect(soldProductMatches('null', 'Tread', 'null'), isFalse);
-      expect(soldProductMatches('null', 'Tread', ''), isFalse);
+      expect(found('null', [('Tread', 'null')]), isEmpty);
+      expect(found('null', [('Tread', '')]), isEmpty);
     });
   });
 }

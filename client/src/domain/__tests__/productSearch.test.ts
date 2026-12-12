@@ -1,0 +1,42 @@
+/**
+ * Every product search box, held to `shared/fixtures/product_search.json`
+ * (app/test/product_search_test.dart reads the same cases). 12 Dec 2026, the
+ * user: whatever product is searched, however it is typed, it must come up.
+ */
+
+import { describe, expect, it } from 'vitest';
+import fixture from '../../../../shared/fixtures/product_search.json';
+import { SEARCH_SHORT_FORMS, bestSearchMatches, searchPastFilters } from '../productSearch';
+
+type Item = { code: string; name: string };
+const catalogue: Item[] = fixture.catalogue;
+const codes = (xs: Item[]) => xs.map((x) => x.code);
+
+describe('shared/fixtures/product_search.json', () => {
+  it('the short forms are the ones the phone knows', () => {
+    expect(SEARCH_SHORT_FORMS).toEqual(fixture.short_forms);
+  });
+
+  for (const c of fixture.cases) {
+    it(`"${c.query}": ${c.why}`, () => {
+      expect(codes(bestSearchMatches(c.query, catalogue, (i) => i.name, (i) => i.code))).toEqual(c.shown);
+    });
+  }
+});
+
+describe('a search the filters leave nothing', () => {
+  const gum = catalogue.filter((i) => i.name.includes('GUM'));
+  const find = (q: string, filtered: Item[]) => searchPastFilters(q, catalogue, filtered, (i) => i.name, (i) => i.code);
+
+  it('searches everything instead, and says so', () => {
+    expect(find('bp 130', gum)).toEqual({ items: [catalogue[5]], pastFilters: true });
+  });
+
+  it('stays inside the filters when they hold a match', () => {
+    expect(find('gum', gum)).toEqual({ items: gum, pastFilters: false });
+  });
+
+  it('still finds nothing for something in no name', () => {
+    expect(find('zzz', gum)).toEqual({ items: [], pastFilters: false });
+  });
+});
