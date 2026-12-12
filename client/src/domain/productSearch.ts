@@ -15,7 +15,9 @@
  *  0. Exact: a number is a whole number in the name; letters start a word of
  *     the name (its spaces ignored: "blackpearl", and "tread rubber" for
  *     TREADRUBBER), or stand for a grade through the short forms.
- *  1. Loose: a number is inside a number ("13" → 130); letters are anywhere.
+ *  1. Loose: a number is inside a number ("13" → 130); letters are anywhere,
+ *     or a short word with two letters swapped starts a word ("mp" → PM,
+ *     12 Dec 2026: the reps type the pattern either way round).
  *  2. Joined: the whole search, spaces and symbols dropped, is in the name the
  *     same way, from the start of a word to the end of one ("3412" → 34*12,
  *     not 34*120).
@@ -40,6 +42,11 @@ export const SEARCH_SHORT_FORMS: Record<string, string[]> = {
   md: ['medium'],
   pg: ['poly gold', 'polycold'],
   dm: ['diamond'],
+  // A pattern whose short code is not its initials (12 Dec 2026): the SAP
+  // names say VIKING, the older Hi-Tech names say VK. Initials ("sl" for SEMI
+  // LUG) need no entry - see productSearchLevel.
+  vk: ['viking'],
+  viking: ['vk'],
 };
 
 const RUNS = /[a-z]+|\d+/g;
@@ -107,15 +114,62 @@ export function productSearchLevel(query: string, name: string, code: string): n
     const k = slack(w);
     return k > 0 && [...starts].some((s) => editsToStartOf(w, squashed.slice(s)) <= k);
   };
+  /** A word of two or three letters with two neighbouring letters swapped
+   * ("mp" for the PM pattern) starts a word of the name. */
+  const swappedStartsAWord = (w: string) => {
+    if (w.length < 2 || w.length > 3) return false;
+    for (let i = 0; i + 1 < w.length; i++) {
+      const v = w.slice(0, i) + w[i + 1] + w[i] + w.slice(i + 2);
+      if (v !== w && startsAWord(v)) return true;
+    }
+    return false;
+  };
   /** The letter word before word i glued to it ("tread rubber" → "treadrubber"). */
   const glued = (i: number) => (i > 0 && !isNumber(words[i - 1]) ? words[i - 1] + words[i] : null);
   const numberLoose = (w: string) => runs.some((r) => isNumber(r) && r.includes(w));
-  const all = (test: (w: string, g: string | null) => boolean) => words.every((w, i) => test(w, glued(i)));
+  /**
+   * A pattern by its initials, either way round (12 Dec 2026, the user: every
+   * pattern must be found however it is searched). The SAP names spell it out
+   * (SEMI LUG, JET TRACK, MANNA DOUBLE BLUE); the older names and the reps use
+   * its initials. A search word of two to four letters that is the first
+   * letters of consecutive words of the name ("sl" -> SEMI LUG), never a
+   * short form's key ("bp" is Black Pearl, not BLUE PM).
+   */
+  const initialsOfName = (w: string) => {
+    if (w.length < 2 || w.length > 4 || w in SEARCH_SHORT_FORMS) return false;
+    for (let i = 0; i + w.length <= runs.length; i++) {
+      let ok = true;
+      for (let k = 0; k < w.length && ok; k++) ok = !isNumber(runs[i + k]) && runs[i + k][0] === w[k];
+      if (ok) return true;
+    }
+    return false;
+  };
+  /** The other way: consecutive search words whose first letters are a word of the name ("semi lug" -> SL). */
+  const spelledOut = new Set<number>();
+  for (let i = 0; i < words.length; i++) {
+    for (let n = 2; n <= 4 && i + n <= words.length; n++) {
+      const group = words.slice(i, i + n);
+      if (group.some(isNumber)) break;
+      if (runs.includes(group.map((g) => g[0]).join(''))) for (let k = i; k < i + n; k++) spelledOut.add(k);
+    }
+  }
+  const pattern = (w: string, i: number) => initialsOfName(w) || spelledOut.has(i);
+  const all = (test: (w: string, g: string | null, i: number) => boolean) =>
+    words.every((w, i) => test(w, glued(i), i));
 
-  if (all((w, g) => (isNumber(w) ? runs.includes(w) : startsAWord(w) || (g != null && startsAWord(g)) || shortForm(w))))
+  if (
+    all((w, g, i) =>
+      isNumber(w) ? runs.includes(w) : startsAWord(w) || (g != null && startsAWord(g)) || shortForm(w) || pattern(w, i),
+    )
+  )
     return 0;
 
-  if (all((w) => (isNumber(w) ? numberLoose(w) : squashed.includes(w) || shortForm(w)))) return 1;
+  if (
+    all((w, _g, i) =>
+      isNumber(w) ? numberLoose(w) : squashed.includes(w) || shortForm(w) || swappedStartsAWord(w) || pattern(w, i),
+    )
+  )
+    return 1;
 
   const joined = words.join('');
   for (let i = squashed.indexOf(joined); i >= 0; i = squashed.indexOf(joined, i + 1)) {
@@ -124,10 +178,15 @@ export function productSearchLevel(query: string, name: string, code: string): n
   if (squashed.includes(joined)) return 3;
 
   if (
-    all((w, g) =>
+    all((w, g, i) =>
       isNumber(w)
         ? numberLoose(w)
-        : squashed.includes(w) || shortForm(w) || nearAWord(w) || (g != null && nearAWord(g)),
+        : squashed.includes(w) ||
+          shortForm(w) ||
+          swappedStartsAWord(w) ||
+          pattern(w, i) ||
+          nearAWord(w) ||
+          (g != null && nearAWord(g)),
     )
   )
     return 4;

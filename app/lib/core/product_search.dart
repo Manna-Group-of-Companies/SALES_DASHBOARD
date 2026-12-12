@@ -24,7 +24,9 @@
 //     find "BLACK PEARL" and "HOT BLACK", and "tread rubber" finds
 //     "TREADRUBBER"), or stand for a grade through the short forms below.
 //  1. Loose: a number is inside a number ("13" → 130, 113); letters are
-//     anywhere in the name.
+//     anywhere in the name, or a short word with two letters swapped starts
+//     a word ("mp" → PM, 12 Dec 2026: the reps type the pattern either way
+//     round).
 //  2. Joined: the whole search, spaces and symbols dropped, is in the name
 //     the same way, from the start of a word to the end of one ("3412" →
 //     34*12, not 34*120).
@@ -50,6 +52,11 @@ const Map<String, List<String>> kSearchShortForms = {
   'md': ['medium'],
   'pg': ['poly gold', 'polycold'],
   'dm': ['diamond'],
+  // A pattern whose short code is not its initials (12 Dec 2026): the SAP
+  // names say VIKING, the older Hi-Tech names say VK. Initials ("sl" for SEMI
+  // LUG, "jt" for JET TRACK) need no entry - see [productSearchLevel].
+  'vk': ['viking'],
+  'viking': ['vk'],
 };
 
 final RegExp _runs = RegExp(r'[a-z]+|\d+');
@@ -157,6 +164,17 @@ int? productSearchLevel(String query, String name, String code) {
     return false;
   }
 
+  /// A word of two or three letters with two neighbouring letters swapped
+  /// ("mp" for the PM pattern) starts a word of the name.
+  bool swappedStartsAWord(String w) {
+    if (w.length < 2 || w.length > 3) return false;
+    for (var i = 0; i + 1 < w.length; i++) {
+      final v = w.substring(0, i) + w[i + 1] + w[i] + w.substring(i + 2);
+      if (v != w && startsAWord(v)) return true;
+    }
+    return false;
+  }
+
   /// The letter word before word [i] in the search, glued to it — "tread
   /// rubber" read as "treadrubber" — or null when the word before is a
   /// number or there is none.
@@ -166,24 +184,68 @@ int? productSearchLevel(String query, String name, String code) {
   bool numberLoose(String w) =>
       runs.any((r) => _isNumber(r) && r.contains(w));
 
-  bool all(bool Function(String w, String? glued) test) {
+  // A pattern by its initials, either way round (12 Dec 2026, the user:
+  // every pattern must be found however it is searched). The SAP names spell
+  // a pattern out (SEMI LUG, JET TRACK, MANNA DOUBLE BLUE) where the older
+  // names and the reps use its initials (SL, JT, MDB).
+  //
+  // A search word of two to four letters that is the first letters of
+  // consecutive words of the name: "sl" -> SEMI LUG. Not a short form's
+  // key: "bp" is Black Pearl, never BLUE PM.
+  bool initialsOfName(String w) {
+    if (w.length < 2 || w.length > 4 || kSearchShortForms.containsKey(w)) {
+      return false;
+    }
+    for (var i = 0; i + w.length <= runs.length; i++) {
+      var ok = true;
+      for (var k = 0; k < w.length && ok; k++) {
+        final r = runs[i + k];
+        ok = !_isNumber(r) && r.codeUnitAt(0) == w.codeUnitAt(k);
+      }
+      if (ok) return true;
+    }
+    return false;
+  }
+
+  // The other way: consecutive search words whose first letters are a word
+  // of the name - "semi lug" -> SL. Marks every word of the group.
+  final spelledOut = <int>{};
+  for (var i = 0; i < words.length; i++) {
+    for (var n = 2; n <= 4 && i + n <= words.length; n++) {
+      final group = words.sublist(i, i + n);
+      if (group.any(_isNumber)) break;
+      if (runs.contains(group.map((g) => g[0]).join())) {
+        for (var k = i; k < i + n; k++) {
+          spelledOut.add(k);
+        }
+      }
+    }
+  }
+
+  bool pattern(String w, int i) => initialsOfName(w) || spelledOut.contains(i);
+
+  bool all(bool Function(String w, String? glued, int i) test) {
     for (var i = 0; i < words.length; i++) {
-      if (!test(words[i], gluedToPrevious(i))) return false;
+      if (!test(words[i], gluedToPrevious(i), i)) return false;
     }
     return true;
   }
 
-  if (all((w, glued) => _isNumber(w)
+  if (all((w, glued, i) => _isNumber(w)
       ? runs.contains(w)
       : (startsAWord(w) ||
           (glued != null && startsAWord(glued)) ||
-          shortForm(w)))) {
+          shortForm(w) ||
+          pattern(w, i)))) {
     return 0;
   }
 
-  if (all((w, _) => _isNumber(w)
+  if (all((w, _, i) => _isNumber(w)
       ? numberLoose(w)
-      : (squashed.contains(w) || shortForm(w)))) {
+      : (squashed.contains(w) ||
+          shortForm(w) ||
+          swappedStartsAWord(w) ||
+          pattern(w, i)))) {
     return 1;
   }
 
@@ -195,10 +257,12 @@ int? productSearchLevel(String query, String name, String code) {
   }
   if (squashed.contains(joined)) return 3;
 
-  if (all((w, glued) => _isNumber(w)
+  if (all((w, glued, i) => _isNumber(w)
       ? numberLoose(w)
       : (squashed.contains(w) ||
           shortForm(w) ||
+          swappedStartsAWord(w) ||
+          pattern(w, i) ||
           nearAWord(w) ||
           (glued != null && nearAWord(glued))))) {
     return 4;
