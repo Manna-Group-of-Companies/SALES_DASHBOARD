@@ -26,8 +26,12 @@ const config = {
 };
 const vapidKey = env.VITE_FIREBASE_VAPID_KEY;
 
-/** The roles whose browser is rung. Accounts only, for now. */
-export const WEB_PUSH_ROLES = ['accounts_staff'];
+/**
+ * The roles whose browser is rung: the accounts staff for item requests, and
+ * from 12 Dec 2026 the production managers for every order that reaches
+ * their Production Queue (app/server/push_production.py).
+ */
+export const WEB_PUSH_ROLES = ['accounts_staff', 'production_manager'];
 
 export const webPushConfigured = () =>
   Boolean(config.apiKey && config.messagingSenderId && config.appId && vapidKey);

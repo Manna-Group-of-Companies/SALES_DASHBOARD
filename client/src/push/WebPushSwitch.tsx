@@ -43,17 +43,20 @@ export function WebPushSwitch({ role }: { role: string | undefined }) {
   };
 
   if (state === 'off') {
+    const production = role === 'production_manager';
     return (
       <Alert
         tone="info"
-        title="Get a notification when a request is approved"
+        title={production ? 'Get a notification when an order comes in' : 'Get a notification when a request is approved'}
         actions={
           <Button variant="primary" loading={busy} onClick={turnOn}>
             Turn on notifications
           </Button>
         }
       >
-        This browser will ring when a manager approves an item request, even with the dashboard closed.
+        {production
+          ? 'This browser will ring, with a sound, when a manager approves an order for your unit, even with the dashboard closed.'
+          : 'This browser will ring when a manager approves an item request, even with the dashboard closed.'}
         {error && <div className="tiny">{error}</div>}
       </Alert>
     );

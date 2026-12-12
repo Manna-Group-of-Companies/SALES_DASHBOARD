@@ -25,6 +25,10 @@ SCRIPTS = [
 	# Item requests (12 Dec 2026): rings whoever a request now waits on.
 	("manna_push_item_request", {"script_type": "DocType Event", "reference_doctype": "Manna Item Request",
 	                             "doctype_event": "After Save"}, "push_item_request.py"),
+	# Production (12 Dec 2026): rings the unit's production manager when an
+	# order is approved onto their Production Queue.
+	("manna_push_production", {"script_type": "DocType Event", "reference_doctype": "Sales Order",
+	                           "doctype_event": "After Save"}, "push_production.py"),
 ]
 
 

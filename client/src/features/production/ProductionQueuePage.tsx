@@ -52,6 +52,7 @@ import { selectUser } from '@/store/selectors';
 import { Alert, Badge, Empty, Input, Segmented, Select, type BadgeTone } from '@/components/ui';
 import { money } from '@/components/common/format';
 import { ORDER_SYNC, SapSyncButton } from '@/components/common/SapSyncButton';
+import { WebPushSwitch } from '@/push/WebPushSwitch';
 import '@/components/layout/layout.css';
 import '@/features/hr/attendance.css';
 import '@/components/common/status.css';
@@ -123,6 +124,17 @@ export function ProductionQueuePage() {
     };
   }, [tick, unit]);
 
+  // A notification (app/server/push_production.py) means a new order: read
+  // the queue again so it is on screen when the chime sounds.
+  useEffect(() => {
+    if (!('serviceWorker' in navigator)) return;
+    const onPush = (e: MessageEvent) => {
+      if (e.data && e.data.type === 'manna-push') setTick((t) => t + 1);
+    };
+    navigator.serviceWorker.addEventListener('message', onPush);
+    return () => navigator.serviceWorker.removeEventListener('message', onPush);
+  }, []);
+
   /** Every order read, earliest delivery first. Every count and filter works from this. */
   const all = useMemo<Row[]>(
     () =>
@@ -191,6 +203,8 @@ export function ProductionQueuePage() {
           {error}
         </Alert>
       )}
+
+      <WebPushSwitch role={user?.role} />
 
       {/* State counts are on the filter below; only a change needs a banner. */}
       {overdue > 0 && (

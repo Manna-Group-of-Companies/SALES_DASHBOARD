@@ -17,13 +17,28 @@ self.addEventListener('push', (event) => {
   const n = msg.notification || {};
   const data = msg.data || {};
   if (!n.title) return;
+  // One notification per item request, or per order reaching production.
+  const tag = data.request || data.order || undefined;
   event.waitUntil(
-    self.registration.showNotification(n.title, {
-      body: n.body || '',
-      tag: data.request || undefined,
-      icon: '/favicon.svg',
-      data: { link: data.link || '/item-requests' },
-    }),
+    Promise.all([
+      self.registration.showNotification(n.title, {
+        body: n.body || '',
+        tag,
+        // Rings again when the same request moves on, and stays until it is
+        // clicked or closed: accounts may be away from the screen.
+        renotify: Boolean(tag),
+        requireInteraction: true,
+        silent: false,
+        icon: '/favicon.svg',
+        data: { link: data.link || '/item-requests' },
+      }),
+      // A browser plays no sound of a notification's own, so any open
+      // dashboard tab plays one (src/push/chime.ts).
+      self.clients
+        .matchAll({ type: 'window', includeUncontrolled: true })
+        .then((wins) => wins.forEach((w) => w.postMessage({ type: 'manna-push' })))
+        .catch(() => undefined),
+    ]),
   );
 });
 
