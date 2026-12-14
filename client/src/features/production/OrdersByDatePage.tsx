@@ -35,6 +35,15 @@ function stateOf(o: PlantOrder): string {
   return pill.text.charAt(0) + pill.text.slice(1).toLowerCase();
 }
 
+/**
+ * Why an order has not reached SAP, in the sync's own words - e.g. a customer
+ * with no Manna Treads code. Shown only while SAP does not have it.
+ */
+function remarkOf(o: PlantOrder): string {
+  if (plantStatus(o) !== 'sap_failed') return '';
+  return [o.mtSyncError, o.sapSyncError].map((e) => (e ?? '').trim()).filter(Boolean).join(' ');
+}
+
 const kg = (n: number) => (Number.isFinite(n) ? Math.round(n * 100) / 100 : 0);
 
 export function OrdersByDatePage() {
@@ -79,6 +88,7 @@ export function OrdersByDatePage() {
         Route: o.route,
         Unit: o.unit ?? '',
         Status: stateOf(o),
+        Remark: remarkOf(o),
       };
       const lines = o.lines ?? [];
       if (!lines.length) return [{ ...head, Item: o.lines === null ? '(items not read)' : '' }];
@@ -181,7 +191,10 @@ export function OrdersByDatePage() {
                     <div className="tiny dim">{o.route}</div>
                   </td>
                   <td>{formatDate((by === 'delivery' ? o.placedOn : o.deliveryDate) ?? '')}</td>
-                  <td>{stateOf(o)}</td>
+                  <td style={{ maxWidth: 240 }}>
+                    <div>{stateOf(o)}</div>
+                    {remarkOf(o) && <div className="tiny" style={{ color: 'var(--danger)' }}>{remarkOf(o)}</div>}
+                  </td>
                   <td>
                     {o.lines === null ? (
                       <span className="tiny dim">Items could not be read</span>
