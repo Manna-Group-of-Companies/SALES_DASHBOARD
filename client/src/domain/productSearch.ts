@@ -215,16 +215,43 @@ export function bestSearchMatches<T>(
   const found = levels.filter((l): l is number => l != null);
   if (!found.length) return [];
   const best = Math.min(...found);
-  const kept = items.filter((_, k) => levels[k] === best);
-  if (!ordered) return kept;
+  let kept = items.filter((_, k) => levels[k] === best);
   // Most ordered first (14 Dec 2026, the user: "pm" should bring up the PM
   // item ordered most); Array.prototype.sort is stable, so ties keep the
   // list's own order.
-  return kept
-    .map((t) => ({ t, n: ordered(t) }))
-    .sort((a, b) => b.n - a.n)
-    .map((x) => x.t);
+  if (ordered) {
+    kept = kept
+      .map((t) => ({ t, n: ordered(t) }))
+      .sort((a, b) => b.n - a.n)
+      .map((x) => x.t);
+  }
+  const pins = SEARCH_PINS[queryWords(query).join(' ')];
+  if (pins) {
+    // A pin outranks every count; `code` may carry more than the item code
+    // (the item picker adds the SAP code and group), so by word.
+    const pinOf = (t: T) => {
+      const words = code(t).toUpperCase().split(/\s+/);
+      const at = pins.findIndex((p) => words.includes(p));
+      return at < 0 ? pins.length : at;
+    };
+    kept = kept
+      .map((t) => ({ t, p: pinOf(t) }))
+      .sort((a, b) => a.p - b.p)
+      .map((x) => x.t);
+  }
+  return kept;
 }
+
+/**
+ * A search, as typed in full, whose answer starts with these item codes
+ * whatever the order counts say, when the search finds them at all (14 Dec
+ * 2026, the user: "pm" must bring up PCTR MANNA BLUE PM 210 130 first; it had
+ * no orders yet). Keyed by the search's words joined by a space, lower case.
+ * The same as the phone's `kSearchPins` and the fixture's `pins`.
+ */
+export const SEARCH_PINS: Record<string, string[]> = {
+  pm: ['PMB00806502'],
+};
 
 /**
  * How many order lines each item code has had lately, from the server's

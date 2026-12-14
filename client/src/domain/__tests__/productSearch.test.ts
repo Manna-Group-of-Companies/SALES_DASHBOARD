@@ -6,7 +6,7 @@
 
 import { describe, expect, it } from 'vitest';
 import fixture from '../../../../shared/fixtures/product_search.json';
-import { SEARCH_SHORT_FORMS, bestSearchMatches, searchPastFilters } from '../productSearch';
+import { SEARCH_PINS, SEARCH_SHORT_FORMS, bestSearchMatches, searchPastFilters } from '../productSearch';
 
 type Item = { code: string; name: string };
 const catalogue: Item[] = fixture.catalogue;
@@ -28,6 +28,18 @@ describe('shared/fixtures/product_search.json', () => {
   for (const c of fixture.most_ordered_first.cases) {
     it(`most ordered first, "${c.query}": ${c.why}`, () => {
       const shown = bestSearchMatches(c.query, catalogue, (i) => i.name, (i) => i.code, (i) => counts[i.code] ?? 0);
+      expect(codes(shown)).toEqual(c.shown);
+    });
+  }
+
+  // 14 Dec 2026, the user: "pm" must bring up PM 210 130 first.
+  it('the pins are the ones the phone knows', () => {
+    expect(SEARCH_PINS).toEqual(fixture.pinned_first.pins);
+  });
+  const pinCounts: Record<string, number> = fixture.pinned_first.counts;
+  for (const c of fixture.pinned_first.cases) {
+    it(`pinned first, "${c.query}": ${c.why}`, () => {
+      const shown = bestSearchMatches(c.query, fixture.pinned_first.catalogue, (i) => i.name, (i) => i.code, (i) => pinCounts[i.code] ?? 0);
       expect(codes(shown)).toEqual(c.shown);
     });
   }

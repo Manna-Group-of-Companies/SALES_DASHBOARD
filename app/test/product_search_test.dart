@@ -52,6 +52,32 @@ void main() {
         expect([for (final i in shown) i['code']], c['shown']);
       });
     }
+
+    // 14 Dec 2026, the user: "pm" must bring up PM 210 130 first.
+    final pinned = fx['pinned_first'] as Map<String, dynamic>;
+    test('the pins are the ones the dashboard knows', () {
+      expect(kSearchPins, {
+        for (final e in (pinned['pins'] as Map).entries)
+          e.key as String: [for (final c in e.value as List) c as String]
+      });
+    });
+    final pinCatalogue = [
+      for (final c in pinned['catalogue'] as List) c as Map<String, dynamic>
+    ];
+    final pinCounts = {
+      for (final e in (pinned['counts'] as Map).entries)
+        e.key as String: e.value as int
+    };
+    for (final c in pinned['cases'] as List) {
+      final q = c['query'] as String;
+      test('pinned first, "$q": ${c['why']}', () {
+        final shown = bestSearchMatches(q, pinCatalogue,
+            name: (i) => i['name'] as String,
+            code: (i) => i['code'] as String,
+            ordered: (i) => pinCounts[i['code']] ?? 0);
+        expect([for (final i in shown) i['code']], c['shown']);
+      });
+    }
   });
 
   const bp = 'TREAD RUBBER PRECURED BLACK PEARL 130 VK 90';

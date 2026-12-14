@@ -93,5 +93,24 @@
       { "why": "an empty search keeps the catalogue's order", "query": "  ", "shown": ["I-1001", "I-1002", "I-1003", "I-1004", "I-1005", "I-1006", "I-1007", "I-1008", "I-1009", "I-1010", "I-1011", "I-1012", "I-1020", "I-1021", "I-1022"] },
       { "why": "nothing found stays nothing", "query": "zzz", "shown": [] }
     ]
+  },
+
+  "pinned_first": {
+    "about": "14 Dec 2026, the user: \"pm\" must bring up PCTR MANNA BLUE PM 210 130 first. It had no orders in the 180 days, so most-ordered-first listed it last; a pin puts it first anyway. A pin is for the whole search as typed (its words joined by a space), outranks every count, and only orders what the search found - it never brings in an item. The rest keep most-ordered-first.",
+    "pins": { "pm": ["PMB00806502"] },
+    "catalogue": [
+      { "code": "PMB00807002", "name": "PCTR MANNA BLUE PM 205 130 (PLATINUM)" },
+      { "code": "PMB00806502", "name": "PCTR MANNA BLUE PM 210 130 (PLATINUM)" },
+      { "code": "PMB00801502", "name": "PCTR MANNA BLUE PM 250 134 (PLATINUM)" },
+      { "code": "PMD00809504", "name": "PCTR MANNA DOUBLE BLUE PM 175 105 (BLACK PEARL)" },
+      { "code": "PMD00810004", "name": "PCTR MANNA DOUBLE BLUE PM 160 99 (BLACK PEARL)" }
+    ],
+    "counts": { "PMD00809504": 6, "PMD00810004": 3, "PMB00801502": 1 },
+    "cases": [
+      { "why": "the pinned item first, then the most ordered", "query": "pm", "shown": ["PMB00806502", "PMD00809504", "PMD00810004", "PMB00801502", "PMB00807002"] },
+      { "why": "capitals and spaces around it are the same search", "query": " PM ", "shown": ["PMB00806502", "PMD00809504", "PMD00810004", "PMB00801502", "PMB00807002"] },
+      { "why": "a longer search is not the pinned one", "query": "pm 250", "shown": ["PMB00801502"] },
+      { "why": "a pin never brings in what the search did not find", "query": "double blue pm", "shown": ["PMD00809504", "PMD00810004"] }
+    ]
   }
 }

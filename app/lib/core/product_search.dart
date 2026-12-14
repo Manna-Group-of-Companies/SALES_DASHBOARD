@@ -59,6 +59,17 @@ const Map<String, List<String>> kSearchShortForms = {
   'viking': ['vk'],
 };
 
+/// A search, as typed in full, whose answer starts with these item codes,
+/// in this order, whatever the order counts say - when the search finds them
+/// at all (14 Dec 2026, the user: "pm" must bring up PCTR MANNA BLUE PM 210
+/// 130 first; it had no orders yet, so most-ordered-first put it last). Keyed
+/// by the search's words joined by a space, lower case. Kept the same as the
+/// dashboard's and shared/fixtures/product_search.json, which are tested
+/// against this one.
+const Map<String, List<String>> kSearchPins = {
+  'pm': ['PMB00806502'],
+};
+
 final RegExp _runs = RegExp(r'[a-z]+|\d+');
 final RegExp _digits = RegExp(r'^\d+$');
 
@@ -312,6 +323,20 @@ List<T> bestSearchMatches<T>(String query, List<T> items,
     final n = {for (final k in kept) k: ordered(items[k])};
     // Dart's sort is not stable, so the position breaks a tie.
     kept.sort((a, b) => n[a] != n[b] ? n[b]!.compareTo(n[a]!) : a.compareTo(b));
+  }
+  final pins = kSearchPins[_queryWords(query).join(' ')];
+  if (pins != null) {
+    // A pin outranks every count; the code a caller gives may carry more
+    // than the item code (the dashboard adds the SAP code), so by word.
+    int pinOf(int k) {
+      final words = code(items[k]).toUpperCase().split(RegExp(r'\s+'));
+      final at = pins.indexWhere(words.contains);
+      return at < 0 ? pins.length : at;
+    }
+
+    final p = {for (final k in kept) k: pinOf(k)};
+    final pos = {for (var i = 0; i < kept.length; i++) kept[i]: i};
+    kept.sort((a, b) => p[a] != p[b] ? p[a]!.compareTo(p[b]!) : pos[a]!.compareTo(pos[b]!));
   }
   return [for (final k in kept) items[k]];
 }
