@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:manna_field_sales/core/lead_duplicate.dart';
 
 import 'package:manna_field_sales/core/errors.dart';
 import 'package:manna_field_sales/core/session.dart';
@@ -62,6 +63,42 @@ class _AddLeadScreenState extends State<AddLeadScreen> {
   void _snack(String m) => ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(content: Text(m), duration: const Duration(seconds: 4)));
 
+  /// Asks before making a lead for a shop that looks like a customer
+  /// already (core/lead_duplicate.dart, 14 Dec 2026). True to go on.
+  Future<bool> _notAlreadyACustomer() async {
+    List<Map<String, dynamic>> customers;
+    try {
+      customers = (await Api.peekCustomers())?.value ?? await Api.getCustomers();
+    } catch (_) {
+      return true; // No list to check against: never stop a rep for it.
+    }
+    final like = customersLike(_name.text, _mobile.text, customers);
+    if (like.isEmpty || !mounted) return true;
+    final names = like
+        .take(3)
+        .map((c) => '• ${c['customer_name'] ?? c['name']}')
+        .join('\n');
+    final go = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Already a customer?'),
+        content: Text('This looks like a customer you already have:\n\n$names\n\n'
+            'Take the order from Customers instead. An order on a new lead '
+            'makes a second customer, which SAP does not know, and the order '
+            'will not reach SAP.'),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('Different shop - add lead')),
+          FilledButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Go back')),
+        ],
+      ),
+    );
+    return go == true;
+  }
+
   Future<void> _save() async {
     if (_name.text.trim().isEmpty) {
       _snack('Enter a lead name.');
@@ -103,6 +140,7 @@ class _AddLeadScreenState extends State<AddLeadScreen> {
         await Future.delayed(const Duration(milliseconds: 500));
         if (mounted) Navigator.pop(context, changes);
       } else {
+        if (!await _notAlreadyACustomer()) return;
         final n = await Api.createLead(
             leadName: _name.text.trim(),
             company: _company.text,
