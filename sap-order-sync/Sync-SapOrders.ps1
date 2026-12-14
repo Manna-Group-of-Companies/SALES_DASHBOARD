@@ -2711,6 +2711,49 @@ function Get-MfDueDate {
     return "$d"
 }
 
+function Get-ApprovalRemarksText {
+    # What goes in U_ApprovalRemarks on Manna Treads' order: the remarks the
+    # sales manager and the GM wrote on the order in the apps - the "Note for
+    # GM" and "Comment to sales manager" thread, kept in ERPNext as Manna
+    # Credit Comment rows (author, author_role, comment, posted_on). Oldest
+    # first, one per line, each labelled with who wrote it:
+    #
+    #   Sales manager (Pareeth Kb): Party will clear the due before delivery
+    #   GM (Rajiv): Release the invoice only when the due is collected
+    #
+    # '' when there are none, and the field is left off the order. Line breaks
+    # inside a remark are kept, blank lines dropped. Pure. (14 Dec 2026.)
+    #
+    # Not in Comments: B1if step 2 reads the rep's name from everything after
+    # ' - rep ' there, and Comments holds 254 characters.
+    param([object[]] $Rows = @())
+    $lines = New-Object System.Collections.ArrayList
+    $sorted = @(@($Rows) | Where-Object { $null -ne $_ } | Sort-Object -Property @{ Expression = { "$(Get-JsonProp $_ 'posted_on')" } }, @{ Expression = { "$(Get-JsonProp $_ 'name')" } })
+    foreach ($r in $sorted) {
+        $text = ConvertTo-CleanText (Get-JsonProp $r 'comment')
+        $text = (@(($text -replace "`r`n", "`n" -replace "`r", "`n") -split "`n" | ForEach-Object { $_.Trim() } | Where-Object { $_ -ne '' })) -join "`n"
+        if ($text -eq '') { continue }
+        $role = ConvertTo-CleanText (Get-JsonProp $r 'author_role')
+        $label = switch ($role) { 'General Manager' { 'GM' } 'Sales Manager' { 'Sales manager' } '' { 'Remark' } default { $role } }
+        $who = ConvertTo-CleanText (Get-JsonProp $r 'author')
+        if ($who -ne '') { $label = "$label ($who)" }
+        [void]$lines.Add("${label}: $text")
+    }
+    return ($lines -join "`n")
+}
+
+function Get-ErpOrderRemarks {
+    # The order's Manna Credit Comment rows (Get-ApprovalRemarksText). A
+    # failure is the caller's to swallow: remarks never hold an order back.
+    param([string] $Name)
+    $fieldsJson = '["name","author","author_role","comment","posted_on"]'
+    $filters = '[["sales_order","=",' + ($Name | ConvertTo-Json) + ']]'
+    $query = 'fields=' + [uri]::EscapeDataString($fieldsJson) + '&filters=' + [uri]::EscapeDataString($filters) + '&order_by=' + [uri]::EscapeDataString('creation asc') + '&limit_page_length=0'
+    $resp = Invoke-ErpApi -Method 'GET' -Path ('/api/resource/' + [uri]::EscapeDataString('Manna Credit Comment')) -Query $query
+    if ($null -eq $resp -or -not $resp.PSObject.Properties['data']) { throw "ERPNext returned no 'data' for Manna Credit Comment on $Name" }
+    return @($resp.data)
+}
+
 function New-MfSalesOrderBody {
     # The POST /Orders body. As New-MtSalesOrderBody's in all but where the
     # lines come from: DiscountPercent 0 on the header and every line, so the
@@ -2724,6 +2767,7 @@ function New-MfSalesOrderBody {
         [Parameter(Mandatory = $true)] [string] $DocDate,
         [Parameter(Mandatory = $true)] [string] $DueDate,
         [string] $Rep = '',
+        [string] $ApprovalRemarks = '',
         [Parameter(Mandatory = $true)] $Settings
     )
     $comments = "From ERPNext $OrderName"
@@ -2754,6 +2798,8 @@ function New-MfSalesOrderBody {
         Comments        = $comments
         DiscountPercent = 0.0
     }
+    # The managers' remarks (Get-ApprovalRemarksText); B1if copies them on.
+    if ("$ApprovalRemarks".Trim() -ne '') { $body.U_ApprovalRemarks = "$ApprovalRemarks" }
     if ($null -ne $Settings.BplId)  { $body.BPL_IDAssignedToInvoice = [int]$Settings.BplId }
     if ($null -ne $Settings.Series) { $body.Series = [int]$Settings.Series }
     $body.DocumentLines = $lines
@@ -4385,10 +4431,16 @@ try {
                                 }
                                 if ($why) { $null = Write-MfRefusal -Name $name -Message $why -When $mfNow -IsDryRun ([bool]$DryRun); continue }
 
-                                # (d) build and create
+                                # (d) build and create. The managers' remarks go on the order;
+                                # reading them never holds it back.
+                                $remarks = ''
+                                try { $remarks = Get-ApprovalRemarksText -Rows (Get-ErpOrderRemarks -Name $name) }
+                                catch { Write-Log WARN ("PASS M {0}: remarks not read, the order goes without them: {1}" -f $name, $_.Exception.Message) }
                                 $body = New-MfSalesOrderBody -Plan $plan -CardCode $w.BpCode -OrderName $name -TaxCode $taxCode `
                                             -DocDate $mfToday -DueDate (Get-MfDueDate -DeliveryDate (Get-JsonProp $w.Doc 'delivery_date') -Today $mfToday) `
-                                            -Rep (ConvertTo-CleanText (Get-JsonProp $w.Doc 'custom_sales_person')) -Settings $mf
+                                            -Rep (ConvertTo-CleanText (Get-JsonProp $w.Doc 'custom_sales_person')) `
+                                            -ApprovalRemarks $remarks `
+                                            -Settings $mf
                                 if ($DryRun) {
                                     Write-Log INFO ("PASS M {0}: WOULD POST /Orders to {1} ({2} line(s), {3} incl. GST, {4}):`n{5}" -f `
                                         $name, $mf.CompanyDb, $plan.Lines.Count, $plan.Total, $taxCode, ($body | ConvertTo-Json -Depth 8))

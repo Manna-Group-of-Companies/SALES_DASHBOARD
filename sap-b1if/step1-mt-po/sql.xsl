@@ -56,7 +56,7 @@ SELECT
 	T0.DocEntry, T0.DocNum, T0.CANCELED AS Cancelled, T0.DocStatus, T0.DiscPrcnt AS HeaderDisc,
 	CONVERT(char(10), T0.DocDate, 23) AS DocDate,
 	CONVERT(char(10), CASE WHEN T0.DocDueDate &lt; CAST(GETDATE() AS date) THEN CAST(GETDATE() AS date) ELSE T0.DocDueDate END, 23) AS DueDate,
-	ISNULL(T0.NumAtCard, '') AS NumAtCard, LEFT(ISNULL(CAST(T0.Comments AS nvarchar(254)), ''), 254) AS Remarks,
+	ISNULL(T0.NumAtCard, '') AS NumAtCard, LEFT(ISNULL(CAST(T0.Comments AS nvarchar(254)), ''), 254) AS Remarks, ISNULL(CAST(T0.U_ApprovalRemarks AS nvarchar(max)), N'') AS ApprovalRemarks,
 	T1.LineNum, ISNULL(T1.ItemCode, '') AS ItemCode, T1.Quantity, T1.PriceAfVAT, T1.VatPrcnt, T1.DiscPrcnt AS LineDisc, ISNULL(T1.U_Rolls, 0) AS Rolls,
 	ISNULL(I.InvntItem, '') AS InvntItem, ISNULL(I.PrchseItem, '') AS PrchseItem, ISNULL(I.frozenFor, '') AS ItemFrozen,
 	S.Enabled, S.StartDate, S.Margin, S.Vendor, S.PoSeries, S.PoBranch, S.PoWhs, S.PoLocation,

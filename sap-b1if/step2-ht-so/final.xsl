@@ -138,6 +138,7 @@
 									<!-- The number people see on Manna Treads' sales order, so Hi-Tech's
 									     orders can be searched by it. U_MannaMtPo is the machine's link. -->
 									<U_MannaMtSoNo><xsl:value-of select="normalize-space($h/*[local-name()='MtSoNum'])"/></U_MannaMtSoNo>
+									<xsl:if test="normalize-space($h/*[local-name()='ApprovalRemarks']) != ''"><U_ApprovalRemarks><xsl:value-of select="$h/*[local-name()='ApprovalRemarks']"/></U_ApprovalRemarks></xsl:if>
 								</row>
 							</Documents>
 							<Document_Lines>

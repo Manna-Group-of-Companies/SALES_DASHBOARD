@@ -222,6 +222,24 @@ Check 'line: the shared code, the kilos, the net price' ($l0.ItemCode -eq 'PMB00
 Check 'every line: discount 0, the tax code chosen, warehouse 01, location 2' (@($b.DocumentLines | Where-Object { $_.DiscountPercent -ne 0 -or $_.TaxCode -ne 'IGST@18' -or $_.WarehouseCode -ne '01' -or $_.LocationCode -ne 2 }).Count -eq 0)
 Check 'the comment names the ERPNext order and the rep' ($b.Comments -eq 'From ERPNext SAL-ORD-2026-00321 - rep Anil') $b.Comments
 Check 'nothing about Hi-Tech on the customer''s order' ($b.Comments -notmatch 'Hi-Tech')
+Check 'no remarks - no U_ApprovalRemarks on the order' (-not $b.Contains('U_ApprovalRemarks'))
+
+# ------------------------------------------------------------------------------
+Write-Host "`nThe managers' remarks (the credit comment thread) as U_ApprovalRemarks" -ForegroundColor Cyan
+
+$cc = { param($who, $role, $text, $on, $name = 'MCCM-1') [pscustomobject]@{ name = $name; author = $who; author_role = $role; comment = $text; posted_on = $on } }
+Check 'no comments - empty, and the field is left off' ((Get-ApprovalRemarksText -Rows @()) -eq '')
+Check 'no rows at all - empty' ((Get-ApprovalRemarksText) -eq '')
+$t = Get-ApprovalRemarksText -Rows @((& $cc 'Rajiv' 'General Manager' 'Release the invoice only when the due is collected' '2026-10-12 11:34:15' 'MCCM-00019'), (& $cc 'Pareeth Kb' 'Sales Manager' 'Good customer please approve' '2026-10-12 11:32:37' 'MCCM-00018'))
+Check 'oldest first, each labelled with who wrote it' ($t -ceq "Sales manager (Pareeth Kb): Good customer please approve`nGM (Rajiv): Release the invoice only when the due is collected") $t
+$t = Get-ApprovalRemarksText -Rows @((& $cc 'Rajiv' 'General Manager' "  line one`r`n`r`n line two  " '2026-11-01 10:00:00'), (& $cc 'Rajiv' 'General Manager' '   ' '2026-11-01 10:01:00'))
+Check 'lines trimmed, blank ones and empty comments dropped' ($t -ceq "GM (Rajiv): line one`nline two") $t
+$t = Get-ApprovalRemarksText -Rows @((& $cc 'null' '' 'OK' '2026-11-01 10:00:00'))
+Check 'no author or role - still sent, plainly labelled' ($t -ceq 'Remark: OK') $t
+$br = New-MfSalesOrderBody -Plan $plan -CardCode 'C-1183' -OrderName 'SAL-ORD-2026-00321' -TaxCode 'IGST@18' -DocDate '2026-11-03' -DueDate '2026-11-05' -Rep 'Anil' `
+        -ApprovalRemarks "GM (Rajiv): Cheque received" -Settings $mt
+Check 'remarks go to U_ApprovalRemarks' ($br.U_ApprovalRemarks -ceq 'GM (Rajiv): Cheque received') $br.U_ApprovalRemarks
+Check 'and never into Comments, which B1if reads the rep from' ($br.Comments -eq 'From ERPNext SAL-ORD-2026-00321 - rep Anil') $br.Comments
 
 # ------------------------------------------------------------------------------
 Write-Host "`nThe customer, with the state left to the tax code" -ForegroundColor Cyan

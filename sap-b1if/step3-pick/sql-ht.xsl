@@ -17,6 +17,15 @@
              that can be missing - B1if makes the three documents in one run,
              all or none.
 
+  Made in SAP (12 Dec 2026, the user's decision): a pick list keyed in
+  Hi-Tech's SAP is waiting too, when a line of it is on a Hi-Tech sales
+  order B1if made (U_MannaMtPo set, so an order from ERPNext). It has no
+  ERPNext name, so its name - the reference on all three documents, and what
+  marks it done - is "HT PICK <AbsEntry>". Every rule below applies to it as
+  to an ERPNext one. A list on a hand-made order still gets no name and is
+  left alone. packages/patch_sap_picks.py makes the same edit in a live
+  export.
+
   Confirmed (9 Nov 2026, the user's decision): nobody approves a pick list in
   ERPNext any more - PASS K sends every submitted one - so the check before
   anything is invoiced is Hi-Tech's store ticking "Confirmed" on the SAP pick
@@ -100,6 +109,9 @@ LEFT JOIN (
 		CROSS APPLY (
 			SELECT CASE WHEN CAST(K.Remarks AS nvarchar(254)) LIKE 'ERPNext % - %'
 				THEN SUBSTRING(CAST(K.Remarks AS nvarchar(254)), 9, CHARINDEX(' - ', CAST(K.Remarks AS nvarchar(254))) - 9)
+				WHEN EXISTS (SELECT 1 FROM PKL1 Y JOIN ORDR Q ON Q.DocEntry = Y.OrderEntry
+					WHERE Y.AbsEntry = K.AbsEntry AND Y.BaseObject = 17 AND ISNULL(Q.U_MannaMtPo, '') &lt;&gt; '')
+					THEN N'HT PICK ' + CAST(K.AbsEntry AS nvarchar(11))
 				ELSE '' END AS PickName
 		) X
 		WHERE K.Status &lt;&gt; 'C' AND X.PickName &lt;&gt; '' AND ISNULL(K.U_Confirmed, 'N') = 'Y'

@@ -67,7 +67,7 @@
 					<xsl:otherwise>
 SELECT
 	P.DocEntry, P.DocNum, P.CANCELED AS Cancelled, P.CardCode, P.DiscPrcnt AS HeaderDisc,
-	ISNULL(P.NumAtCard, '') AS NumAtCard, ISNULL(P.U_MannaMtSo, '') AS MtSo,
+	ISNULL(P.NumAtCard, '') AS NumAtCard, ISNULL(P.U_MannaMtSo, '') AS MtSo, ISNULL(CAST(P.U_ApprovalRemarks AS nvarchar(max)), N'') AS ApprovalRemarks,
 	CONVERT(char(10), CASE WHEN P.DocDueDate &lt; CAST(GETDATE() AS date) THEN CAST(GETDATE() AS date) ELSE P.DocDueDate END, 23) AS DueDate,
 	L.LineNum, ISNULL(L.ItemCode, '') AS ItemCode, L.Quantity, L.Price, ISNULL(L.U_Rolls, 0) AS Rolls,
 	ISNULL(SP.SlpName, '') AS SlpName, ISNULL(CAST(SO.DocNum AS nvarchar(20)), '') AS MtSoNum,

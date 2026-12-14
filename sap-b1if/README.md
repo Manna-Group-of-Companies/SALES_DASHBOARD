@@ -38,6 +38,7 @@ the two made it.
 - **Supplier:** `VENDOR` (S-1010), with series `PO_SERIES`, branch `PO_BRANCH`,
   and warehouse and location `PO_WHS` and `PO_LOCATION`.
 - **Lines:** the same items and kilos as the sales order, and its rolls (`U_Rolls`, 12 Dec 2026 - see `deploy-2026-12-12/IMPORT.md`).
+- **Header:** the managers' remarks from the credit comment thread (`U_ApprovalRemarks`, 14 Dec 2026 - see `deploy-2026-12-14/IMPORT.md`), when the sales order has any.
 - **Price:** the sales order's rate including GST, less a header discount if
   there is one, less `MARGIN` ₹/kg. GST is then taken back off. Gross is rounded
   to 2 places and net to 6.
@@ -55,6 +56,7 @@ the two made it.
   purchase orders already have their hand-made Hi-Tech order.
 - **Customer:** `CUSTOMER` (10118), with series `SO_SERIES` and warehouse `SO_WHS`.
 - **Lines:** the purchase order's items, kilos, rolls (`U_Rolls`) and net prices, as SAP holds them.
+- **Header:** the purchase order's approval remarks (`U_ApprovalRemarks`), when it has any.
 - **Tax:** decided by the customer's state, the same way as step 1.
 - **Sales person:** the Manna Treads order's sales person, matched by name.
 - **NumAtCard:** the purchase order's NumAtCard, else "MT PO n".
@@ -86,6 +88,7 @@ unpick. A missing one is a line on `alert.sql`.
 | `step2-ht-so/sql-mt.xsl` | Builds the query that reads the purchase order from Manna Treads |
 | `step2-ht-so/sql-ht.xsl` | Builds Hi-Tech's query: settings, customer, items, sales person, any existing order |
 | `step2-ht-so/final.xsl` | The decision, and Hi-Tech's sales order (`oOrders`) |
+| `step3-pick/sql-ht.xsl` | Step 3's pick list query: the app's pick lists by their ERPNext name, and since 12 Dec 2026 pick lists made in Hi-Tech's SAP on a B1if order, as `HT PICK <number>` (`deploy-2026-12-12/IMPORT.md`) |
 | `alert.sql` | Sales orders with no PO, and B1if POs with no Hi-Tech order, after 30 minutes |
 | `tests/Test-B1ifXsl.ps1` | 80 offline checks of the four transforms. No SAP, no B1if |
 | `tests/try-in-ssms.sql` | The three queries as B1if will run them, against the test orders. Paste into SSMS |

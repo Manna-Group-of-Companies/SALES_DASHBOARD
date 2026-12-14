@@ -179,6 +179,7 @@
 						<xsl:if test="normalize-space($h/*[local-name()='PoSeries']) != ''"><Series><xsl:value-of select="normalize-space($h/*[local-name()='PoSeries'])"/></Series></xsl:if>
 						<xsl:if test="normalize-space($h/*[local-name()='PoBranch']) != ''"><BPL_IDAssignedToInvoice><xsl:value-of select="normalize-space($h/*[local-name()='PoBranch'])"/></BPL_IDAssignedToInvoice></xsl:if>
 						<U_MannaMtSo><xsl:value-of select="normalize-space($h/*[local-name()='DocEntry'])"/></U_MannaMtSo>
+						<xsl:if test="normalize-space($h/*[local-name()='ApprovalRemarks']) != ''"><U_ApprovalRemarks><xsl:value-of select="$h/*[local-name()='ApprovalRemarks']"/></U_ApprovalRemarks></xsl:if>
 					</row>
 				</Documents>
 				<Document_Lines>

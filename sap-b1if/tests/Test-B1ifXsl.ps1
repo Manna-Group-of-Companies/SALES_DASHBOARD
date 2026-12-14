@@ -406,5 +406,34 @@ Check 'rolls_step2_sql_reads_the_purchase_order_lines_rolls' ($st2 -match 'ISNUL
 $o = Step2 @((PoRow @{ Rolls = '2.5' }), (PoRow @{ LineNum = '1'; ItemCode = 'PMB00101502'; Quantity = '80'; Price = '188.983051' })) @((HtRow), (HtRow @{ ItemCode = 'PMB00101502' }))
 Check 'rolls_step2_the_hitech_order_line_carries_the_rolls' ((XS $o '//Document_Lines/row[1]/U_Rolls') -eq '2.5' -and $null -eq (X $o '//Document_Lines/row[2]/U_Rolls')) (XS $o '//Document_Lines/row[1]/U_Rolls')
 
+# 14 Dec 2026: the managers' approval remarks ride on from Manna Treads' order, as U_ApprovalRemarks (packages/patch_remarks.py).
+# .NET's writer here turns a line break into CR LF on the way out; B1if's is its own, so the checks compare line breaks, not their bytes.
+Check 'remarks_step1_sql_reads_the_sales_orders_remarks' ($st1 -match "ISNULL\(CAST\(T0\.U_ApprovalRemarks AS nvarchar\(max\)\), N''\) AS ApprovalRemarks")
+$rm = "GM (Joseph K): Cheque received`nSales manager: Deliver before the 20th"
+$o = Step1 @((SoRow @{ ApprovalRemarks = $rm }), (SoRow @{ LineNum = '1'; ItemCode = 'PMB00101502'; Quantity = '80'; PriceAfVAT = '243'; ApprovalRemarks = $rm }))
+Check 'remarks_step1_the_purchase_order_carries_them_line_breaks_and_all' (((XS $o '//Documents/row/U_ApprovalRemarks') -replace "`r`n", "`n") -ceq $rm) (XS $o '//Documents/row/U_ApprovalRemarks')
+Check 'remarks_step1_the_comments_are_unchanged' ((XS $o '//Documents/row/Comments') -notmatch 'Cheque')
+Check 'remarks_step1_no_remarks_no_field' ($null -eq (X (Step1 @((SoRow))) '//U_ApprovalRemarks') -and $null -eq (X (Step1 @((SoRow @{ ApprovalRemarks = '  ' }))) '//U_ApprovalRemarks'))
+$b = Bom1 $o
+Check 'remarks_step1_the_bom_hands_them_on' ($b.SelectNodes('//*[@id="atom6"]/Documents/row/U_ApprovalRemarks').Count -eq 1)
+Check 'remarks_step2_sql_reads_the_purchase_orders_remarks' ($st2 -match "ISNULL\(CAST\(P\.U_ApprovalRemarks AS nvarchar\(max\)\), N''\) AS ApprovalRemarks")
+$o = Step2 @((PoRow @{ ApprovalRemarks = $rm })) @((HtRow))
+Check 'remarks_step2_the_hitech_order_carries_them' (((XS $o '//Documents/row/U_ApprovalRemarks') -replace "`r`n", "`n") -ceq $rm) (XS $o '//Documents/row/U_ApprovalRemarks')
+Check 'remarks_step2_none_when_the_purchase_order_has_none' ($null -eq (X (Step2 @((PoRow)) @((HtRow))) '//U_ApprovalRemarks'))
+
+# 12 Dec 2026: a pick list made in Hi-Tech's SAP, on an order from ERPNext, goes on as "HT PICK <number>" (packages/patch_sap_picks.py).
+$st3 = XS (Invoke-Xsl 'step3-pick\sql-ht.xsl' (Msg @()) 'atom1') '//Sql/Statement'
+Check 'sap_picks_an_erpnext_list_still_goes_by_its_erpnext_name' ($st3 -match "WHEN CAST\(K\.Remarks AS nvarchar\(254\)\) LIKE 'ERPNext % - %'\s+THEN SUBSTRING")
+Check 'sap_picks_a_list_made_in_sap_is_named_HT_PICK_and_its_number' ($st3 -match "THEN N'HT PICK ' \+ CAST\(K\.AbsEntry AS nvarchar\(11\)\)")
+Check 'sap_picks_only_when_a_line_is_on_a_hitech_order_b1if_made' ($st3 -match "WHEN EXISTS \(SELECT 1 FROM PKL1 Y JOIN ORDR Q ON Q\.DocEntry = Y\.OrderEntry\s+WHERE Y\.AbsEntry = K\.AbsEntry AND Y\.BaseObject = 17 AND ISNULL\(Q\.U_MannaMtPo, ''\) <> ''\)")
+Check 'sap_picks_any_other_list_gets_no_name_and_is_left_alone' ($st3 -match "ELSE '' END AS PickName" -and $st3 -match "X\.PickName <> ''")
+Check 'sap_picks_it_still_waits_for_confirmed_and_is_done_once_an_invoice_carries_its_name' ($st3 -match "ISNULL\(K\.U_Confirmed, 'N'\) = 'Y'" -and $st3 -match "NOT EXISTS \(SELECT 1 FROM OINV V WHERE V\.NumAtCard = X\.PickName")
+$o = Step3 @((PkRow @{ PickName = 'HT PICK 14'; PickEntry = '14' })) $bts (MtRows)
+Check 'sap_picks_a_list_made_in_sap_makes_all_three' ((XS $o '//Decision/Make') -eq 'Y') (XS $o '//Decision/Reason')
+Check 'sap_picks_all_three_carry_HT_PICK_and_its_number' ((XS $o '//Inv//Documents/row/NumAtCard') -eq 'HT PICK 14' -and (XS $o '//Grpo//Documents/row/NumAtCard') -eq 'HT PICK 14' -and (XS $o '//Dn//Documents/row/NumAtCard') -eq 'HT PICK 14')
+Check 'sap_picks_a_list_made_in_sap_on_a_hand_made_order_is_left_alone' (Refused3 (Step3 @((PkRow @{ PickName = 'HT PICK 14'; MtPo = '' })) $bts @()) 'skip: Hi-Tech*not made by B1if*')
+$q = Invoke-Xsl 'step3-pick\sql-mt.xsl' (Msg @((Event '7' '156'), (Rows 'atom2' @((PkRow @{ PickName = 'HT PICK 14' }))))) 'atom5'
+Check 'sap_picks_manna_treads_counts_receipts_and_deliveries_by_HT_PICK_too' ((XS $q '//Sql/Statement') -match "G\.NumAtCard = N'HT PICK 14'")
+
 Write-Host ("{0} passed, {1} failed" -f $script:pass, $script:fail)
 if ($script:fail -gt 0) { exit 1 }
