@@ -14,9 +14,10 @@ import 'package:manna_field_sales/services/outbox.dart';
 const Color _kOrange = Color(0xFFF46A21);
 const _months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
+// With the year, as the dashboard shows it (14 Dec 2026, the user).
 String _date(String s) {
   final m = RegExp(r'^(\d{4})-(\d{2})-(\d{2})').firstMatch(s);
-  return m == null ? '' : '${m[3]} ${_months[int.parse(m[2]!) - 1]}';
+  return m == null ? '' : '${m[3]} ${_months[int.parse(m[2]!) - 1]} ${m[1]}';
 }
 
 /// The rep's item requests, newest first, and the way to make a new one.
