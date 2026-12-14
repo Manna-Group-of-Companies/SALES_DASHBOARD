@@ -43,6 +43,14 @@ def test_hot_manna_blue_and_suriya_codes_are_shared():
 	assert shared_prefix("PS0001002") == "PS"
 
 
+# 14 Dec 2026: HMBT01009, made for a rep's item request, and HMBT01005-01008
+# before it were skipped as Manna's own - the T is not a digit - though both
+# companies' SAP hold them under the same code and name.
+def test_hot_manna_blue_tractor_codes_are_shared_and_go_to_hot():
+	assert shared_prefix("HMBT01009") == "HMBT"
+	assert one(row(code="HMBT01009", name="HOT MANNA BLUE TRACTOR 130 180 30 (PLATINUM)"))["doc"]["item_group"] == "HOT"
+
+
 def test_a_new_shared_code_is_created_in_the_group_its_prefix_gives():
 	assert one(row())["doc"]["item_group"] == "FG"
 	assert one(row(code="HMD001060"))["doc"]["item_group"] == "HOT"
