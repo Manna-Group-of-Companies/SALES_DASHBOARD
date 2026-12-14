@@ -28,8 +28,10 @@
 #
 # Callers: System Manager or the "SAP Sync Bot" role.
 
-# Longest first: "BME" must win over "BM".
-SHARED_PREFIXES = ["PMD", "PMB", "HMD", "BME", "BRE", "BVE", "PV", "PR", "HR", "HV", "BM", "BR", "BV", "SM", "SR", "SV"]
+# Longest first: "BME" must win over "BM". HMB (HOT Manna Blue), HS (HOT SF / Suriya)
+# and PS (PCTR Suriya) came after the conversion and were skipped as Manna's own
+# until 21 Nov 2026 - they are the same items in both companies.
+SHARED_PREFIXES = ["PMD", "PMB", "HMD", "HMB", "BME", "BRE", "BVE", "PV", "PR", "PS", "HR", "HV", "HS", "BM", "BR", "BV", "SM", "SR", "SV"]
 GROUP_BY_PREFIX = {"P": "FG", "H": "HOT", "B": "Bonding Gum", "S": "Vulcanizing Solution"}
 UOM = {"KGS": "Kg", "KG": "Kg", "KGG": "Kg", "LTR": "Litre", "LTRS": "Litre", "NOS": "Nos"}
 

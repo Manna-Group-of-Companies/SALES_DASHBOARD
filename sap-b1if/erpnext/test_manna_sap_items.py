@@ -34,6 +34,15 @@ def test_only_the_conversion_prefixes_followed_by_digits_are_shared():
 	assert shared_prefix("C-1001") == ""
 
 
+# Added on live on 21 Nov 2026 and only brought back into the repository on
+# 14 Dec 2026: the repository copy without them would have stopped HOT MANNA
+# BLUE items such as HMB003160 reaching ERPNext.
+def test_hot_manna_blue_and_suriya_codes_are_shared():
+	assert shared_prefix("HMB003160") == "HMB"
+	assert shared_prefix("HS0003140") == "HS"
+	assert shared_prefix("PS0001002") == "PS"
+
+
 def test_a_new_shared_code_is_created_in_the_group_its_prefix_gives():
 	assert one(row())["doc"]["item_group"] == "FG"
 	assert one(row(code="HMD001060"))["doc"]["item_group"] == "HOT"
