@@ -81,5 +81,17 @@
     { "why": "VIKING finds the items written VK", "query": "viking 150", "shown": ["I-1021"] },
     { "why": "a short form is never read as initials: bp is Black Pearl, not BLUE PM", "query": "bp", "shown": ["I-1006", "I-1020"] },
     { "why": "something in no name still finds nothing", "query": "zzz", "shown": [] }
-  ]
+  ],
+
+  "most_ordered_first": {
+    "about": "14 Dec 2026, the user: \"pm\" should bring up PCTR MANNA BLUE PM 210 130 first - most ordered first. Among the products a search finds (the strictest level that found any, as above), the most ordered come first: how many order lines each item code had in the last 180 days (manna_item_order_counts, app/server/item_order_counts.py). Equal counts, and items never ordered, keep the catalogue's own order. An empty search is the catalogue as it stands, not re-sorted: browsing keeps its order.",
+    "counts": { "I-1005": 9, "I-1010": 4, "I-1001": 2, "I-1012": 1 },
+    "cases": [
+      { "why": "the most ordered of two equal matches comes first", "query": "34 12", "shown": ["I-1005", "I-1001"] },
+      { "why": "most ordered first, then the never-ordered in catalogue order", "query": "platinum", "shown": ["I-1005", "I-1010", "I-1012", "I-1008", "I-1021"] },
+      { "why": "counts never bring in a product the search did not find", "query": "black 34", "shown": ["I-1001", "I-1002", "I-1004"] },
+      { "why": "an empty search keeps the catalogue's order", "query": "  ", "shown": ["I-1001", "I-1002", "I-1003", "I-1004", "I-1005", "I-1006", "I-1007", "I-1008", "I-1009", "I-1010", "I-1011", "I-1012", "I-1020", "I-1021", "I-1022"] },
+      { "why": "nothing found stays nothing", "query": "zzz", "shown": [] }
+    ]
+  }
 }

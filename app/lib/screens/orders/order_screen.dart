@@ -22,6 +22,7 @@ import 'package:manna_field_sales/screens/orders/order_detail_screen.dart';
 import 'package:manna_field_sales/screens/orders/product_picker_screen.dart';
 import 'package:manna_field_sales/screens/orders/product_row.dart';
 import 'package:manna_field_sales/services/api.dart';
+import 'package:manna_field_sales/services/item_order_counts_service.dart';
 import 'package:manna_field_sales/services/outbox.dart' show isLocalName;
 import 'package:manna_field_sales/services/pending_orders.dart';
 import 'package:manna_field_sales/widgets/sync_all_button.dart';
@@ -99,6 +100,10 @@ class _OrderScreenState extends State<OrderScreen> {
   @override
   void initState() {
     super.initState();
+    // So a search lists the most ordered first; the list is usable before.
+    ItemOrderCountsService.load().then((_) {
+      if (mounted) setState(() {});
+    });
     // The delivery date comes straight off the order that was passed in, so it
     // is set here rather than after the product list finishes loading. The
     // footer is built outside the FutureBuilder and would otherwise render
@@ -463,8 +468,11 @@ class _OrderScreenState extends State<OrderScreen> {
       }
       return true;
     }).toList();
+    // Most ordered first among what the search finds (14 Dec 2026).
     List<OrderLine> find(List<OrderLine> from) => bestSearchMatches(_q, from,
-        name: (l) => l.product.name, code: (l) => l.product.code);
+        name: (l) => l.product.name,
+        code: (l) => l.product.code,
+        ordered: (l) => ItemOrderCounts.of(l.product.code));
     final found = find(picked);
     final narrowed = _categoryFilter != null || _stockFilter != null;
     if (found.isNotEmpty || !narrowed || _q.trim().isEmpty) {

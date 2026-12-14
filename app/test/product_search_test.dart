@@ -35,6 +35,23 @@ void main() {
         expect([for (final i in shown) i['code']], c['shown']);
       });
     }
+
+    // 14 Dec 2026, the user: "pm" should bring up the PM item ordered most.
+    final most = fx['most_ordered_first'] as Map<String, dynamic>;
+    final counts = {
+      for (final e in (most['counts'] as Map).entries)
+        e.key as String: e.value as int
+    };
+    for (final c in most['cases'] as List) {
+      final q = c['query'] as String;
+      test('most ordered first, "$q": ${c['why']}', () {
+        final shown = bestSearchMatches(q, catalogue,
+            name: (i) => i['name'] as String,
+            code: (i) => i['code'] as String,
+            ordered: (i) => counts[i['code']] ?? 0);
+        expect([for (final i in shown) i['code']], c['shown']);
+      });
+    }
   });
 
   const bp = 'TREAD RUBBER PRECURED BLACK PEARL 130 VK 90';

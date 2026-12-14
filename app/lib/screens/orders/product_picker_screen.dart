@@ -42,7 +42,9 @@ class _ProductPickerScreenState extends State<ProductPickerScreen> {
   /// rep keeps searching.
   List<OrderLine> get _shown {
     final found = bestSearchMatches(_q, widget.candidates,
-        name: (l) => l.product.name, code: (l) => l.product.code);
+        name: (l) => l.product.name,
+        code: (l) => l.product.code,
+        ordered: (l) => ItemOrderCounts.of(l.product.code));
     return [
       ...found.where((l) => !l.isEmpty),
       ...found.where((l) => l.isEmpty),

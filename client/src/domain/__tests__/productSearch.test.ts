@@ -22,6 +22,15 @@ describe('shared/fixtures/product_search.json', () => {
       expect(codes(bestSearchMatches(c.query, catalogue, (i) => i.name, (i) => i.code))).toEqual(c.shown);
     });
   }
+
+  // 14 Dec 2026, the user: "pm" should bring up the PM item ordered most.
+  const counts: Record<string, number> = fixture.most_ordered_first.counts;
+  for (const c of fixture.most_ordered_first.cases) {
+    it(`most ordered first, "${c.query}": ${c.why}`, () => {
+      const shown = bestSearchMatches(c.query, catalogue, (i) => i.name, (i) => i.code, (i) => counts[i.code] ?? 0);
+      expect(codes(shown)).toEqual(c.shown);
+    });
+  }
 });
 
 describe('a search the filters leave nothing', () => {

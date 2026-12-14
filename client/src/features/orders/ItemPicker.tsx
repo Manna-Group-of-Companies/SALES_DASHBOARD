@@ -23,13 +23,14 @@
  * refused. Hiding it would leave someone searching for something that is there.
  */
 
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import type { ItemOption, MinStockLine, Product, ProductCategory } from '@/domain/types';
 import { CATEGORY_LABEL } from '@/domain/types';
 import { isMisconfigured, rollWeight, beltWeight, soldByKg } from '@/domain/productRules';
 import { NONE, poolByItem, shelfAvailable, type Qty } from '@/domain/minimumStock';
 import { Badge, Empty, Input, Segmented, Select } from '@/components/ui';
-import { searchPastFilters } from '@/domain/productSearch';
+import { loadOrderCounts, searchPastFilters, timesOrdered } from '@/domain/productSearch';
+import { readOrderCounts } from '@/api/client';
 import './orders.css';
 
 /**
@@ -108,6 +109,12 @@ export function ItemPicker({
   onClose: () => void;
 }) {
   const [query, setQuery] = useState('');
+  // Most ordered first among what a search finds (14 Dec 2026); the list is
+  // usable before the counts arrive, and re-sorts when they do.
+  const [countsRead, setCountsRead] = useState(0);
+  useEffect(() => {
+    void loadOrderCounts(readOrderCounts).then(() => setCountsRead((n) => n + 1));
+  }, []);
   const [category, setCategory] = useState<ProductCategory | ''>('');
   const [stock, setStock] = useState<Stock>('all');
   const [shown, setShown] = useState(PAGE);
@@ -158,8 +165,9 @@ export function ItemPicker({
       list,
       (i) => i.name,
       (i) => `${i.code} ${i.sapCode ?? ''} ${i.itemGroup ?? ''}`,
+      (i) => timesOrdered(i.code),
     );
-  }, [items, category, stock, knowStock, byItem, query]);
+  }, [items, category, stock, knowStock, byItem, query, countsRead]);
 
   /** Reset paging whenever the filters change, or page 3 of nothing shows. */
   const visible = useMemo(() => results.slice(0, shown), [results, shown]);

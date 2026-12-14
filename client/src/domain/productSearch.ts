@@ -208,13 +208,43 @@ export function bestSearchMatches<T>(
   items: readonly T[],
   name: (t: T) => string,
   code: (t: T) => string,
+  ordered?: (t: T) => number,
 ): T[] {
   if (!isSearching(query)) return [...items];
   const levels = items.map((i) => productSearchLevel(query, name(i), code(i)));
   const found = levels.filter((l): l is number => l != null);
   if (!found.length) return [];
   const best = Math.min(...found);
-  return items.filter((_, k) => levels[k] === best);
+  const kept = items.filter((_, k) => levels[k] === best);
+  if (!ordered) return kept;
+  // Most ordered first (14 Dec 2026, the user: "pm" should bring up the PM
+  // item ordered most); Array.prototype.sort is stable, so ties keep the
+  // list's own order.
+  return kept
+    .map((t) => ({ t, n: ordered(t) }))
+    .sort((a, b) => b.n - a.n)
+    .map((x) => x.t);
+}
+
+/**
+ * How many order lines each item code has had lately, from the server's
+ * `manna_item_order_counts` (app/server/item_order_counts.py). Read once per
+ * page load; empty - the list's own order - until then or if it fails.
+ */
+let orderCounts: Record<string, number> = {};
+let countsRead: Promise<void> | null = null;
+
+export const timesOrdered = (itemCode: string): number => orderCounts[itemCode] ?? 0;
+
+export function loadOrderCounts(read: () => Promise<Record<string, number>>): Promise<void> {
+  countsRead ??= read()
+    .then((c) => {
+      orderCounts = c;
+    })
+    .catch(() => {
+      countsRead = null;
+    });
+  return countsRead;
 }
 
 /**
@@ -231,9 +261,10 @@ export function searchPastFilters<T>(
   filtered: readonly T[],
   name: (t: T) => string,
   code: (t: T) => string,
+  ordered?: (t: T) => number,
 ): { items: T[]; pastFilters: boolean } {
-  const found = bestSearchMatches(query, filtered, name, code);
+  const found = bestSearchMatches(query, filtered, name, code, ordered);
   if (found.length || !isSearching(query) || filtered.length === all.length) return { items: found, pastFilters: false };
-  const everywhere = bestSearchMatches(query, all, name, code);
+  const everywhere = bestSearchMatches(query, all, name, code, ordered);
   return { items: everywhere, pastFilters: everywhere.length > 0 };
 }

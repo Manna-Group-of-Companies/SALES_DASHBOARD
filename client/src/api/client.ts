@@ -516,6 +516,17 @@ export async function callMethod<T>(
   return data.message;
 }
 
+/**
+ * How many order lines each item code has had in the last 180 days
+ * (`manna_item_order_counts`, app/server/item_order_counts.py), for the
+ * search boxes to list the most ordered first. Item codes and counts only.
+ */
+export async function readOrderCounts(): Promise<Record<string, number>> {
+  if (USE_MOCK) return {};
+  const m = await callMethod<{ counts?: Record<string, number> }>('/api/method/manna_item_order_counts');
+  return m?.counts ?? {};
+}
+
 // ===========================================================================
 // 3. AUTH
 // ===========================================================================

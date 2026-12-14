@@ -287,8 +287,16 @@ bool productMatchesSearch(String query, String name, String code) =>
 /// that found any — what every product search box shows. Everything, in its
 /// own order, when the search is empty. Always a new list the caller may
 /// sort.
+///
+/// With [ordered] — how many times an item has been ordered, from
+/// [ItemOrderCounts] — the most ordered come first (14 Dec 2026, the user:
+/// "pm" should bring up PCTR MANNA BLUE PM 210 130 first). Equal counts keep
+/// the list's own order. An empty search is left as it is, so browsing the
+/// catalogue keeps its order.
 List<T> bestSearchMatches<T>(String query, List<T> items,
-    {required String Function(T) name, required String Function(T) code}) {
+    {required String Function(T) name,
+    required String Function(T) code,
+    int Function(T)? ordered}) {
   if (_queryWords(query).isEmpty) return List.of(items);
   final levels = <int?>[
     for (final i in items) productSearchLevel(query, name(i), code(i))
@@ -296,8 +304,26 @@ List<T> bestSearchMatches<T>(String query, List<T> items,
   final found = levels.whereType<int>();
   if (found.isEmpty) return <T>[];
   final best = found.reduce((a, b) => a < b ? a : b);
-  return [
+  final kept = [
     for (var k = 0; k < items.length; k++)
-      if (levels[k] == best) items[k]
+      if (levels[k] == best) k
   ];
+  if (ordered != null) {
+    final n = {for (final k in kept) k: ordered(items[k])};
+    // Dart's sort is not stable, so the position breaks a tie.
+    kept.sort((a, b) => n[a] != n[b] ? n[b]!.compareTo(n[a]!) : a.compareTo(b));
+  }
+  return [for (final k in kept) items[k]];
+}
+
+/// How many order lines each item code has had lately (the server's
+/// manna_item_order_counts, app/server/item_order_counts.py). Set once read;
+/// empty - every count 0, the list's own order - until then or without
+/// signal and nothing kept.
+abstract final class ItemOrderCounts {
+  static Map<String, int> _counts = const {};
+
+  static void set(Map<String, int> counts) => _counts = Map.unmodifiable(counts);
+
+  static int of(String itemCode) => _counts[itemCode] ?? 0;
 }

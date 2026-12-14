@@ -14,10 +14,11 @@
  *    without one (1.3).
  */
 
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { canStartOrder, NO_ROUTE_MESSAGE } from '@/domain/sales';
-import { searchPastFilters } from '@/domain/productSearch';
+import { loadOrderCounts, searchPastFilters, timesOrdered } from '@/domain/productSearch';
+import { readOrderCounts } from '@/api/client';
 import type { OrderItem, Product, ProductCategory } from '@/domain/types';
 import { CATEGORY_LABEL } from '@/domain/types';
 import {
@@ -71,6 +72,12 @@ export function TakeOrderPage() {
   const [lines, setLines] = useState<Record<string, LineInput>>({});
   const [tab, setTab] = useState<CategoryTab>('ALL');
   const [search, setSearch] = useState('');
+  // Most ordered first among what a search finds (14 Dec 2026); the list is
+  // usable before the counts arrive, and re-sorts when they do.
+  const [countsRead, setCountsRead] = useState(0);
+  useEffect(() => {
+    void loadOrderCounts(readOrderCounts).then(() => setCountsRead((n) => n + 1));
+  }, []);
   const [deliveryDate, setDeliveryDate] = useState('');
   const [notes, setNotes] = useState('');
   const [showProforma, setShowProforma] = useState(false);
@@ -159,8 +166,9 @@ export function TakeOrderPage() {
         products.filter((p) => tab === 'ALL' || p.category === tab),
         (p) => p.name,
         (p) => `${p.code} ${p.size ?? ''}`,
+        (p) => timesOrdered(p.code),
       ),
-    [products, tab, search],
+    [products, tab, search, countsRead],
   );
 
   const grouped = useMemo(() => {
