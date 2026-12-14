@@ -178,6 +178,7 @@ class _OrderScreenState extends State<OrderScreen> {
           'custom_weight_per_roll',
           'custom_belts_per_roll',
           'custom_pack_litres',
+          'custom_old_packing',
         ]) {
           if (fresh[f] != null) line.product.doc[f] = fresh[f];
         }

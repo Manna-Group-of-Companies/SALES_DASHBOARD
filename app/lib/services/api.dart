@@ -2366,7 +2366,7 @@ class Api {
                 '["name","item_name","stock_uom","standard_rate","item_group",'
                     '"custom_units","custom_avg_weight_per_roll",'
                     '"custom_belts_per_roll","custom_weight_per_roll",'
-                    '"custom_pack_litres"]',
+                    '"custom_pack_litres","custom_old_packing"]',
             filters: '[["disabled","=",0],["is_sales_item","=",1]]',
             orderBy: 'item_name asc'));
     final unit = Session.I.company;

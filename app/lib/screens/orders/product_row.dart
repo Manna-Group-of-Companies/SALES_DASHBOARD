@@ -397,10 +397,14 @@ class _ProductRowState extends State<ProductRow> {
     return Container(
       margin: const EdgeInsets.fromLTRB(10, 5, 10, 5),
       clipBehavior: Clip.antiAlias,
+      // An old-packing product's card is tinted amber, so it stands out in a
+      // long list before the tag is read. The left stripe stays the grade's.
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: p.oldPacking ? _oldPackingTint : Colors.white,
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: const Color(0xFFECECEC)),
+        border: Border.all(
+            color: p.oldPacking ? _oldPackingAmber : const Color(0xFFECECEC),
+            width: p.oldPacking ? 1.5 : 1),
         boxShadow: const [
           BoxShadow(
               color: Color(0x0A000000), blurRadius: 6, offset: Offset(0, 2)),
@@ -434,6 +438,10 @@ class _ProductRowState extends State<ProductRow> {
           ],
           Expanded(child: _specLine()),
         ]),
+        if (p.oldPacking) ...[
+          const SizedBox(height: 6),
+          _oldPackingTag(),
+        ],
         if (!p.isMisconfigured) ...[
           const SizedBox(height: 10),
           // Price on the left, ADD (or the stepper) on the right of it.
@@ -558,6 +566,29 @@ class _ProductRowState extends State<ProductRow> {
     'DIAMOND': Color(0xFF00A3BF),
     'MEDIUM': Color(0xFF558B2F),
   };
+
+  static const _oldPackingAmber = Color(0xFFFFB300);
+  static const _oldPackingTint = Color(0xFFFFF8E1);
+
+  /// Its own line under the grade and spec, not beside them: the spec line
+  /// already fills that row on a narrow phone.
+  Widget _oldPackingTag() => Container(
+        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+        decoration: BoxDecoration(
+          color: _oldPackingAmber,
+          borderRadius: BorderRadius.circular(6),
+        ),
+        child: const Row(mainAxisSize: MainAxisSize.min, children: [
+          Icon(Icons.inventory_2_outlined, size: 12, color: Colors.black87),
+          SizedBox(width: 4),
+          Text('OLD PACKING',
+              style: TextStyle(
+                  fontSize: 10.5,
+                  fontWeight: FontWeight.w800,
+                  letterSpacing: 0.4,
+                  color: Colors.black87)),
+        ]),
+      );
 
   Widget _gradeChip(({String label, Color color}) mark) => Container(
         padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),

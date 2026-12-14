@@ -211,6 +211,13 @@ class Product {
   /// Vulcanizing solution only: tin size in litres, 10 or 30.
   double get packLitres => _num(doc['custom_pack_litres']);
 
+  /// Still packed to the old standard (14 Dec 2026, the user): ticked by hand
+  /// on the Item in Desk ("Old Packing Standard"), and tagged on the product
+  /// card so the rep tells the customer before selling it. Only a tick counts:
+  /// an item read before the field existed, or from an older cached copy,
+  /// shows no tag rather than a guessed one.
+  bool get oldPacking => _int(doc['custom_old_packing']) == 1;
+
   /// What one roll of this product weighs, for pricing. Both tread rubber
   /// families now read the same field.
   double get rollWeight => switch (category) {
