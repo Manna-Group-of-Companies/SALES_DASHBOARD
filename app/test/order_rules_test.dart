@@ -526,4 +526,113 @@ void main() {
       expect(editStatusOf({'custom_po_status': ' Pending GM Approval '}), 'Pending GM Approval');
     });
   });
+
+  /*
+   * The user, 14 Dec 2026: "order edit and delete in manager or gm approve
+   * before only". Deleting follows editing - the rep, their manager, the GM -
+   * each until their decision, and never once SAP has the order. Read from
+   * shared/fixtures/order_locked_after_approval.json (delete_by_role).
+   */
+  group('A manager or the GM may delete an order only before it is approved',
+      () {
+    final fixture = json.decode(
+            File('../shared/fixtures/order_locked_after_approval.json')
+                .readAsStringSync())
+        as Map<String, dynamic>;
+
+    void asRep() {
+      Session.I.salesPerson = 'Test Rep';
+      Session.I.managedTeam = null;
+      Session.I.teamReps = [];
+      Session.I.isGM = false;
+    }
+
+    void asManager({List<String> team = const ['Test Rep']}) {
+      Session.I.salesPerson = 'Pareeth Kb';
+      Session.I.managedTeam = 'Pareeth';
+      Session.I.teamReps = team;
+      Session.I.isGM = false;
+    }
+
+    void asGm() {
+      Session.I.salesPerson = null;
+      Session.I.managedTeam = null;
+      Session.I.teamReps = [];
+      Session.I.isGM = true;
+    }
+
+    final cases =
+        (fixture['delete_by_role'] as List).cast<Map<String, dynamic>>();
+
+    test('the fixture has cases', () => expect(cases, isNotEmpty));
+
+    for (final c in cases) {
+      test(c['why'], () {
+        final order = {
+          ...(c['order'] as Map).cast<String, dynamic>(),
+          'name': 'SO-0001',
+          'custom_sales_person': 'Test Rep',
+        };
+        asRep();
+        expect(canDeleteOrder(order), c['rep'], reason: 'owning rep');
+        asManager();
+        expect(canDeleteOrder(order), c['sales_manager'],
+            reason: 'their sales manager');
+        asManager(team: ['Someone Else']);
+        expect(canDeleteOrder(order), c['other_manager'],
+            reason: 'a manager of another team');
+        asGm();
+        expect(canDeleteOrder(order), c['general_manager'], reason: 'GM');
+      });
+    }
+
+    test('deleting is never wider than editing, for any login', () {
+      for (final c in cases) {
+        final order = {
+          ...(c['order'] as Map).cast<String, dynamic>(),
+          'custom_sales_person': 'Test Rep',
+        };
+        for (final login in [asRep, asManager, asGm]) {
+          login();
+          if (canDeleteOrder(order)) {
+            expect(canEditOrder(order), isTrue, reason: c['why'] as String);
+          }
+        }
+      }
+    });
+
+    test('a delete refused at sending says why: SAP already has it', () {
+      asManager();
+      final r = orderDeleteRefusal({
+        'custom_po_status': 'Pending Approval',
+        'custom_sales_person': 'Test Rep',
+        'custom_mt_sales_order': '591',
+        'docstatus': 0,
+      });
+      expect(r, contains('SAP already has this order'));
+    });
+
+    test('a delete refused at sending because it was approved names SAP', () {
+      asManager();
+      final r = orderDeleteRefusal({
+        'custom_po_status': 'PO Approved - Ready for SAP',
+        'custom_sales_person': 'Test Rep',
+        'custom_sap_sales_order': '404',
+        'docstatus': 0,
+      });
+      expect(r, contains('Approved'));
+      expect(r, contains('SAP order 404'));
+    });
+
+    test('a delete still allowed when it is sent is not refused', () {
+      asManager();
+      expect(
+          orderDeleteRefusal({
+            'custom_po_status': 'Pending Approval',
+            'custom_sales_person': 'Test Rep',
+            'docstatus': 0,
+          }),
+          isEmpty);
+    });
+  });
 }

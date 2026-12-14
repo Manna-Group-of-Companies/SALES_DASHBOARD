@@ -146,29 +146,50 @@ String editCountLabel(int count) {
 
 /// Whether this order may be deleted, and by whom.
 ///
-/// Deliberately much narrower than [canEditOrder]. Deleting destroys the
-/// record, so it is allowed only where nothing downstream can have acted on it:
+/// Deleting destroys the record, so it is allowed only where nothing
+/// downstream can have acted on it:
 ///
-///  - the rep who raised it (or the GM), and nobody else — a manager tidying
-///    up somebody else's order is how an order disappears while a rep is still
-///    telling a customer it is coming;
+///  - the rep who raised it, the sales manager whose team they are on, or the
+///    GM — the same people who may edit it (the user, 14 Dec 2026: "order
+///    edit and delete in manager or gm approve before only"). Until then a
+///    manager could not delete, for fear of an order vanishing while its rep
+///    still promised it; the manager now owns that call, as they own the
+///    approval;
 ///  - **still a draft**, `docstatus` 0, so nothing is submitted;
-///  - **not PO-approved**, so production has never been told about it.
+///  - **not PO-approved**, so production has never been told about it;
+///  - **not in SAP** — no Manna Treads or Hi-Tech order number. The order
+///    sync has sent unapproved orders before (18 and 23 Nov 2026), and an
+///    order SAP holds counts as approved (`sap_sent.json`). Deleting it here
+///    would leave SAP building an order ERPNext no longer has;
+///  - **before the decision that settles it**, as [statusAllowsEdit] says:
+///    the manager stops when they approve it or send it to the GM, the GM
+///    when they approve it.
 ///
 /// Anything past that is cancelled through Desk with a human deciding, not
 /// deleted from a phone. Added 21 August 2026.
-///
-/// The stock a deleted order holds must be released FIRST — see
-/// `Api.deleteOrder`, which will not delete without it.
+/// `order_locked_after_approval.json`, `delete_by_role`, pins it.
 bool canDeleteOrder(Map<String, dynamic> order) {
   final n = order['docstatus'];
   final docstatus = n is num ? n.toInt() : int.tryParse('${n ?? 0}') ?? 0;
   if (docstatus != 0) return false;
 
   // Approved means production has it. Past this point the order is somebody
-  // else's work in progress, not just the rep's intention.
-  final po = '${order['custom_po_status'] ?? ''}';
+  // else's work in progress, not just the rep's intention. Trimmed, as
+  // editStatusOf trims: a stored value with stray spaces is still approved.
+  final po = '${order['custom_po_status'] ?? ''}'.trim();
   if (po == 'PO Approved - Ready for SAP') return false;
+
+  // Either company's number alone means SAP has it (sap_sent.json). An unset
+  // field reads back as null, '' or 'null'; all three are no number.
+  bool hasNumber(String key) {
+    final v = '${order[key] ?? ''}'.trim();
+    return v.isNotEmpty && v != 'null';
+  }
+
+  if (hasNumber('custom_sap_sales_order') ||
+      hasNumber('custom_mt_sales_order')) {
+    return false;
+  }
 
   // No narrower than editing on escalation (26 Sep 2026): with the GM it is
   // the GM's to decide, and once the GM has approved it nobody throws it
@@ -180,7 +201,24 @@ bool canDeleteOrder(Map<String, dynamic> order) {
   final owner =
       '${order['custom_sales_person'] ?? order['sales_person'] ?? ''}';
   if (owner.isEmpty) return false;
-  return Session.I.salesPerson != null && owner == Session.I.salesPerson;
+  if (Session.I.salesPerson != null && owner == Session.I.salesPerson) {
+    return true;
+  }
+  return Session.I.isManager && Session.I.teamReps.contains(owner);
+}
+
+/// Why this login may not delete [order], for a delete refused when the kept
+/// write reached the server. Empty when it may.
+String orderDeleteRefusal(Map<String, dynamic> order) {
+  if (canDeleteOrder(order)) return '';
+  final why = orderLockReason(order);
+  if (why.isNotEmpty) return why;
+  final sap = '${order['custom_mt_sales_order'] ?? ''}'.trim();
+  final ht = '${order['custom_sap_sales_order'] ?? ''}'.trim();
+  if ((sap.isNotEmpty && sap != 'null') || (ht.isNotEmpty && ht != 'null')) {
+    return 'SAP already has this order. Ask the manufacturing team to cancel it.';
+  }
+  return 'This order can no longer be deleted. Refresh to see where it is.';
 }
 
 /// Why editing is closed, for the rep who is looking at a locked order. Empty

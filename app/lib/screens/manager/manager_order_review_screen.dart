@@ -19,6 +19,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import 'package:manna_field_sales/core/app_bus.dart';
 import 'package:manna_field_sales/core/credit.dart';
 import 'package:manna_field_sales/core/credit_commitment.dart';
 import 'package:manna_field_sales/core/errors.dart';
@@ -414,6 +415,44 @@ class _ManagerOrderReviewScreenState extends State<ManagerOrderReviewScreen> {
               )),
     );
     if (mounted) setState(() => _init = _load());
+  }
+
+  /// Throw the order away, for the sales manager or the GM while it still
+  /// waits on their decision (the user, 14 Dec 2026) — see [canDeleteOrder].
+  /// `Api.deleteOrder` asks again of the order as stored when it is sent, so
+  /// one approved meanwhile, or while the phone had no signal, is refused.
+  Future<void> _delete() async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Delete this order?'),
+        content: Text(
+            'Delete ${widget.orderName}${_s(_order['custom_sales_person']).isEmpty ? '' : ', raised by ${_s(_order['custom_sales_person'])}'}? This cannot be undone.'),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Keep it')),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: Colors.red),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+
+    setState(() => _busy = true);
+    try {
+      await Api.deleteOrder(widget.orderName);
+      if (!mounted) return;
+      AppBus.I.bump();
+      Navigator.of(context).pop();
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _busy = false);
+      _snack(humanError(e));
+    }
   }
 
   // Switching a line between minimum stock and new production was removed:
@@ -957,6 +996,19 @@ class _ManagerOrderReviewScreenState extends State<ManagerOrderReviewScreen> {
                       'Decide first, or put the rates back, to change the lines.',
                       style: TextStyle(fontSize: 11.5, color: Colors.black54)),
                 ),
+            ],
+            // A lead order is not a Sales Order and has no delete of its own.
+            if (!_isLead && canDeleteOrder(_order)) ...[
+              const SizedBox(height: 8),
+              Center(
+                child: TextButton.icon(
+                  onPressed: _busy ? null : _delete,
+                  icon: Icon(Icons.delete_outline,
+                      size: 18, color: Colors.red.shade700),
+                  label: Text('Delete this order',
+                      style: TextStyle(color: Colors.red.shade700)),
+                ),
+              ),
             ],
             const Divider(height: 28),
             _decisionSection(),

@@ -335,10 +335,7 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
 
   /// Throw the order away. Narrow on purpose — see [canDeleteOrder].
   ///
-  /// Confirmed first, because this destroys the record rather than parking it,
-  /// and the stock it holds is released by `Api.deleteOrder` BEFORE the
-  /// document goes; deleting an order that still holds a reservation leaves the
-  /// pool over-booked with phantom bookings nothing can clear.
+  /// Confirmed first, because this destroys the record rather than parking it.
   Future<void> _delete() async {
     final ok = await showDialog<bool>(
       context: context,
@@ -795,9 +792,9 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
             ],
             /*
              * Deleting is deliberately last, quiet, and much narrower than
-             * editing: only the rep who raised it, only while it is still a
-             * draft, and only before production has been told about it. See
-             * canDeleteOrder. Anything past that is cancelled by a person in
+             * editing: only the rep who raised it, their manager or the GM,
+             * only while it is still a draft, and only before it is approved
+             * or SAP has it. See canDeleteOrder. Anything past that is cancelled by a person in
              * Desk, not thrown away from a phone.
              */
             if (canDeleteOrder(_order)) ...[

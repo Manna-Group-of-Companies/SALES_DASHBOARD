@@ -116,5 +116,21 @@
       "order": { "custom_po_status": "Pending Approval", "docstatus": 1 },
       "expect": false
     }
+  ],
+
+  "delete_by_role_about": "Decided 14 Dec 2026 (the user: 'order edit and delete in manager or gm approve before only'). Deleting follows editing: the rep who raised it, the sales manager whose team the rep is on, and the GM, each until the decision that settles the order (by_role). Before this the sales manager could edit but not delete. On top of the status, an order SAP already holds (a Manna Treads or Hi-Tech number, sap_sent.json) is never deleted: SAP would go on building it. Phone only - the dashboard has no delete for a Sales Order (shared/DIVERGENCES.md). Each case's order is raised by a rep on the sales manager's team; 'other_manager' manages a different team.",
+
+  "delete_by_role": [
+    { "why": "waiting for the sales manager - the rep, their manager and the GM may all delete it", "order": { "custom_po_status": "Pending Approval", "docstatus": 0 }, "rep": true, "sales_manager": true, "general_manager": true, "other_manager": false },
+    { "why": "never sent for approval - open to delete", "order": { "docstatus": 0 }, "rep": true, "sales_manager": true, "general_manager": true, "other_manager": false },
+    { "why": "rejected - still undecided, so still deletable", "order": { "custom_po_status": "Rejected", "docstatus": 0 }, "rep": true, "sales_manager": true, "general_manager": true, "other_manager": false },
+    { "why": "with the GM - the manager has decided; only the GM may still delete it", "order": { "custom_po_status": "Pending GM Approval", "docstatus": 0 }, "rep": false, "sales_manager": false, "general_manager": true, "other_manager": false },
+    { "why": "approved by the GM and waiting for the push - nobody deletes it, the GM included", "order": { "custom_po_status": "Pending Final Approval", "docstatus": 0 }, "rep": false, "sales_manager": false, "general_manager": false, "other_manager": false },
+    { "why": "approved - with the factory, nobody deletes it", "order": { "custom_po_status": "PO Approved - Ready for SAP", "docstatus": 0 }, "rep": false, "sales_manager": false, "general_manager": false, "other_manager": false },
+    { "why": "approved, stored with stray spaces - still approved", "order": { "custom_po_status": " PO Approved - Ready for SAP ", "docstatus": 0 }, "rep": false, "sales_manager": false, "general_manager": false, "other_manager": false },
+    { "why": "still Pending Approval in ERPNext but Manna Treads SAP has it (the sync sent unapproved orders on 18 and 23 Nov 2026) - nobody deletes it", "order": { "custom_po_status": "Pending Approval", "custom_mt_sales_order": "591", "docstatus": 0 }, "rep": false, "sales_manager": false, "general_manager": false, "other_manager": false },
+    { "why": "Hi-Tech's number alone is enough to say SAP has it", "order": { "custom_po_status": "Pending GM Approval", "custom_sap_sales_order": "404", "docstatus": 0 }, "rep": false, "sales_manager": false, "general_manager": false, "other_manager": false },
+    { "why": "an unset SAP number read back as the string 'null' is no number", "order": { "custom_po_status": "Pending Approval", "custom_mt_sales_order": "null", "custom_sap_sales_order": "", "docstatus": 0 }, "rep": true, "sales_manager": true, "general_manager": true, "other_manager": false },
+    { "why": "a submitted order is never deleted from a phone, by anyone", "order": { "custom_po_status": "Pending Approval", "docstatus": 1 }, "rep": false, "sales_manager": false, "general_manager": false, "other_manager": false }
   ]
 }

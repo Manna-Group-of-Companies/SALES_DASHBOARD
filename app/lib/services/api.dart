@@ -3914,13 +3914,13 @@ class Api {
     // Checked against the order as stored, like an edit (26 Sep 2026): the
     // sales manager may have sent it to the GM while this screen sat open, and
     // an escalated or GM-approved order is not the rep's to throw away.
+    // The same holds for a delete kept while the phone had no signal: it is
+    // only asked here, when it is sent, so an order approved or sent to SAP
+    // in the meantime is refused on the server's figures (14 Dec 2026, when
+    // the sales manager gained the right to delete).
     final stored = await getOrder(orderName);
-    if (!canDeleteOrder(stored)) {
-      final why = orderLockReason(stored);
-      throw Exception(why.isNotEmpty
-          ? why
-          : 'This order can no longer be deleted. Refresh to see where it is.');
-    }
+    final refusal = orderDeleteRefusal(stored);
+    if (refusal.isNotEmpty) throw Exception(refusal);
     final r = await Session.I.dio.delete('${_res('Sales Order')}/$orderName');
     if (r.statusCode != 200 && r.statusCode != 202) {
       throw Exception(_frappeError(r));

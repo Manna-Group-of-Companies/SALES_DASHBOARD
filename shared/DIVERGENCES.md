@@ -1237,3 +1237,24 @@ false everywhere), and the Server Script `manna_sap_ready_on_approval` turns
 a step into `Pending Final Approval` into the approved status for whatever
 still writes it. `Pending Final Approval` is still read everywhere - orders
 from before may carry it - and nothing writes it.
+
+## Deleting an order: phone only — **decided 14 December 2026**
+
+The user asked that a sales manager or the GM may edit and delete an order,
+but only before it is approved. Editing already worked that way in both apps
+(`fixtures/order_locked_after_approval.json`, `by_role`). Deleting was the
+rep's (and the GM's) alone, on the phone only; the sales manager whose team
+raised the order may now delete it too, at the same stages they may edit it
+(`delete_by_role`).
+
+The dashboard has never deleted a Sales Order and still does not. That is
+the divergence, and it is deliberate for now: nobody asked for it on the web.
+If the dashboard gains a delete, it must read `delete_by_role` in its suite,
+including the rule the phone adds on top of the status - **an order SAP
+already holds is never deleted** (a Manna Treads or Hi-Tech number,
+`fixtures/sap_sent.json`). The order sync sent unapproved orders on 18 and
+23 November 2026; deleting one of those in ERPNext would leave SAP building
+an order nobody here can see.
+
+Editing an order SAP holds while ERPNext still says it is undecided is not
+yet refused by either app; that is a shared rule for both, not settled here.
