@@ -4338,7 +4338,30 @@ async function listPlantBoard(unit?: string): Promise<PlantOrder[]> {
     [SALES_ORDER_FIELD.placedOn, '>=', since],
   ];
   if (unit) filters.push([SALES_ORDER_FIELD.unit, '=', unit]);
+  return readOrdersWithLines(filters);
+}
 
+/**
+ * Orders by Date (12 Dec 2026, the user: every order on a chosen day, and an
+ * Excel sheet of them). Every order of the unit raised on `day`, or due on
+ * it when `by` is 'delivery', whatever its status - the page shows the
+ * status - with its lines. ERPNext-cancelled documents are left out.
+ */
+async function listOrdersForDay(
+  day: string,
+  by: 'placed' | 'delivery',
+  unit?: string,
+): Promise<PlantOrder[]> {
+  const filters: Filter[] = [
+    [by === 'delivery' ? SALES_ORDER_FIELD.deliveryDate : SALES_ORDER_FIELD.placedOn, '=', day],
+    ['docstatus', '!=', 2],
+  ];
+  if (unit) filters.push([SALES_ORDER_FIELD.unit, '=', unit]);
+  return readOrdersWithLines(filters);
+}
+
+/** Sales Orders matching `filters`, earliest delivery first, each with its lines. */
+async function readOrdersWithLines(filters: Filter[]): Promise<PlantOrder[]> {
   const rows = await listDocs<Record<string, unknown>>(DOCTYPE.salesOrder, {
     fields: ['name', 'modified', ...Object.values(SALES_ORDER_FIELD)],
     filters,
@@ -6602,6 +6625,7 @@ export const Api = {
   production: {
     listQueue: listProductionQueue,
     listPlantBoard,
+    listOrdersForDay,
     getOrder: getOrderForProduction,
     moveDeliveryDate,
     acknowledgeChange: acknowledgeProductionChange,

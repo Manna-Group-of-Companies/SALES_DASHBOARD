@@ -36,8 +36,8 @@ import { PaymentCommitmentsPage } from '@/features/credit/PaymentCommitmentsPage
 import { LocationVerificationPage } from '@/features/approvals/LocationVerificationPage';
 import { TeamRegularizationsPage } from '@/features/approvals/TeamRegularizationsPage';
 import { ProductionQueuePage } from '@/features/production/ProductionQueuePage';
+import { OrdersByDatePage } from '@/features/production/OrdersByDatePage';
 import { ProductionOrderPage } from '@/features/production/ProductionOrderPage';
-import { PlantBoardPage } from '@/features/production/PlantBoardPage';
 import { SalesStockPage } from '@/features/stock/SalesStockPage';
 import { TargetsPage } from '@/features/targets/TargetsPage';
 import { ProductSalesPage } from '@/features/products/ProductSalesPage';
@@ -228,18 +228,13 @@ export function AppRoutes() {
       <Route path="/login" element={<Navigate to="/" replace />} />
 
       {/*
-        The plant screen (3 Dec 2026): a display left running on the factory
-        floor, so it sits outside the shell — no sidebar, no header. Approved
-        orders by delivery date with their status, customer and sales rep.
+        The plant screen (3 Dec 2026), a display left running on the factory
+        floor, was hidden on 12 Dec 2026 at the user's request; an old link
+        or bookmark lands on the Production Queue. The page is kept: to bring
+        it back, render `PlantBoardPage` (features/production) here again,
+        outside the shell, and restore its menu entry in AppShell.tsx.
       */}
-      <Route
-        path="plant"
-        element={
-          <RoleRoute allow={['production_manager']}>
-            <PlantBoardPage />
-          </RoleRoute>
-        }
-      />
+      <Route path="plant" element={<Navigate to="/production" replace />} />
 
       <Route element={<AppShell />}>
         <Route index element={<RoleHome />} />
@@ -501,6 +496,15 @@ export function AppRoutes() {
           untouched) and restore its nav item in AppShell.tsx.
         */}
         <Route path="production/dispatch" element={<Navigate to="/production" replace />} />
+        {/* Orders by Date (12 Dec 2026). */}
+        <Route
+          path="orders-by-date"
+          element={
+            <RoleRoute allow={['production_manager']}>
+              <OrdersByDatePage />
+            </RoleRoute>
+          }
+        />
         {/* Pick lists are not approved any more. Static path, so it outranks `production/:orderId`. */}
         <Route path="production/pick-lists" element={<Navigate to="/production" replace />} />
         <Route
