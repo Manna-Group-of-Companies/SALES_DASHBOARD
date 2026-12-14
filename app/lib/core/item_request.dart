@@ -49,16 +49,38 @@ int itemRequestsWaitingOn(String? role, Iterable<ItemRequest> rows) {
 /// Double Blue (Black Pearl)"). Precured or Hot is the separate Type.
 /// manna_item_request still accepts the old names too, for requests already
 /// queued on a phone (app/server/item_request.py LINES).
+///
+/// 14 Dec 2026, the user: Verdo and Erdo split, ROX gets SF, Surya stands
+/// alone. Other needs a description ([kItemRequestOther]).
 const List<String> kItemRequestLines = [
   'Manna Double Blue (Black Pearl)',
   'Manna Blue (Platinum)',
-  'Verdo (Polygold & Diamond)',
-  'Rox (Silver)',
-  'Surya (SF)',
+  'Verdo (Polygold)',
+  'Erdo (Diamond)',
+  'ROX (Silver)',
+  'ROX (SF)',
+  'Surya',
   'Bonding Gum',
   'Solution',
-  'Other',
+  kItemRequestOther,
 ];
+
+/// The line, or the type, with no name of its own: the rep must say what it
+/// is, in the note (14 Dec 2026, the user: the line first, then the type).
+/// The server refuses either without one too.
+const String kItemRequestOther = 'Other';
+
+/// Whether the request needs a description: Other as its line or its type.
+bool itemRequestNeedsDescription(String line, String type) => line == kItemRequestOther || type == kItemRequestOther;
+
+/// Why a new request cannot be sent yet, or null when it can.
+String? itemRequestProblem(
+    {required String line, String type = '', required String pattern, required String size, required String note}) {
+  if (itemRequestNeedsDescription(line, type)) {
+    return note.trim().isEmpty ? 'Describe the item: Other needs a description.' : null;
+  }
+  return pattern.trim().isEmpty && size.trim().isEmpty ? 'Enter a pattern or a size.' : null;
+}
 const List<String> kItemRequestTypes = ['Precured', 'Hot', 'Bonding Gum', 'Solution', 'Other'];
 const List<String> kItemRequestUnits = ['Rolls', 'Kg', 'Nos', 'Litre'];
 

@@ -117,6 +117,11 @@ class _RequestCard extends StatelessWidget {
                 .join('  ·  '),
             style: const TextStyle(fontSize: 12.5, color: Colors.black54),
           ),
+          // Other's description is the only word on what was asked for.
+          if (r.note.isNotEmpty) ...[
+            const SizedBox(height: 4),
+            Text(r.note, style: const TextStyle(fontSize: 13, color: Colors.black87)),
+          ],
           if (r.status == 'Done' && r.itemCode.isNotEmpty) ...[
             const SizedBox(height: 6),
             Text('Item code: ${r.itemCode}', style: const TextStyle(fontWeight: FontWeight.w600, color: Color(0xFF2E7D32))),
@@ -301,18 +306,26 @@ class _NewItemRequestScreenState extends State<NewItemRequestScreen> {
   String _type = kItemRequestTypes.first;
   final _pattern = TextEditingController();
   final _size = TextEditingController();
+  // Only for Other, and needed then (14 Dec 2026, the user).
+  final _description = TextEditingController();
   bool _busy = false;
+
+  bool get _other => itemRequestNeedsDescription(_line, _type);
 
   @override
   void dispose() {
     _pattern.dispose();
     _size.dispose();
+    _description.dispose();
     super.dispose();
   }
 
   Future<void> _submit() async {
-    if (_pattern.text.trim().isEmpty && _size.text.trim().isEmpty) {
-      _snack('Enter a pattern or a size.');
+    final description = _other ? _description.text.trim() : '';
+    final problem =
+        itemRequestProblem(line: _line, type: _type, pattern: _pattern.text, size: _size.text, note: description);
+    if (problem != null) {
+      _snack(problem);
       return;
     }
     setState(() => _busy = true);
@@ -327,6 +340,7 @@ class _NewItemRequestScreenState extends State<NewItemRequestScreen> {
             'item_type': _type,
             'pattern': _pattern.text.trim(),
             'size': _size.text.trim(),
+            if (description.isNotEmpty) 'note': description,
           },
         },
       );
@@ -369,13 +383,32 @@ class _NewItemRequestScreenState extends State<NewItemRequestScreen> {
         gap,
         _drop('Type', _type, kItemRequestTypes, (v) => setState(() => _type = v)),
         gap,
+        if (_other) ...[
+          TextField(
+            key: const Key('item-request-description'),
+            controller: _description,
+            enabled: !_busy,
+            maxLines: 3,
+            textCapitalization: TextCapitalization.sentences,
+            onChanged: (_) => setState(() {}),
+            decoration: const InputDecoration(
+              labelText: 'Description *',
+              hintText: 'What item is needed?',
+              helperText: 'Needed for Other',
+              border: OutlineInputBorder(),
+              isDense: true,
+            ),
+          ),
+          gap,
+        ],
         _text('Pattern', _pattern, hint: 'e.g. VIKING'),
         gap,
         _text('Size', _size, hint: 'e.g. 205 x 129'),
         const SizedBox(height: 24),
         FilledButton(
           style: FilledButton.styleFrom(backgroundColor: _kOrange),
-          onPressed: _busy ? null : _submit,
+          // Other stays greyed until it is described.
+          onPressed: _busy || (_other && _description.text.trim().isEmpty) ? null : _submit,
           child: Padding(padding: const EdgeInsets.all(12), child: Text(_busy ? 'Sending…' : 'Send request')),
         ),
       ]),
