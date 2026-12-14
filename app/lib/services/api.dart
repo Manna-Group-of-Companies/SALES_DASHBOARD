@@ -4122,6 +4122,33 @@ class Api {
           orderBy: 'posting_date desc',
           limit: 30);
 
+  /// One customer's invoices for the customer screen and its statement PDF:
+  /// EVERY open one, however old, plus the 30 newest of any status.
+  ///
+  /// Two reads, not [getSapInvoicesFor]'s one: that stops at the 30 newest,
+  /// and the mirror still holds invoices from 2023 that are open - exactly
+  /// the ones a statement must not leave off. Both are GETs, so both are kept
+  /// for no signal like every other read.
+  static Future<List<Map<String, dynamic>>> getSapInvoicesForStatement(
+      String customer) async {
+    final c = jsonEncode(customer);
+    final open = await _list('SAP Invoice',
+        fields: _sapInvoiceFields,
+        filters: '[["customer","=",$c],["status","=","Open"]]',
+        orderBy: 'due_date asc',
+        limit: 500);
+    final recent = await _list('SAP Invoice',
+        fields: _sapInvoiceFields,
+        filters: '[["customer","=",$c]]',
+        orderBy: 'posting_date desc',
+        limit: 30);
+    final seen = <String>{};
+    return [
+      for (final r in [...open, ...recent])
+        if (seen.add('${r['name']}')) r,
+    ];
+  }
+
   /// One customer's payments received in SAP, newest first.
   static Future<List<Map<String, dynamic>>> getSapPaymentsFor(
           String customer) =>

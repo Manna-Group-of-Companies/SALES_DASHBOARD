@@ -8,6 +8,7 @@ import 'package:manna_field_sales/core/credit.dart';
 import 'package:manna_field_sales/core/party_location.dart';
 import 'package:manna_field_sales/core/proximity.dart' show RegisteredPlace;
 import 'package:manna_field_sales/widgets/credit_conditions_section.dart';
+import 'package:manna_field_sales/widgets/customer_invoices_section.dart';
 import 'package:manna_field_sales/widgets/sap_sync_bar.dart';
 import 'package:manna_field_sales/core/errors.dart';
 import 'package:manna_field_sales/core/session.dart';
@@ -334,6 +335,18 @@ class _CustomerDetailScreenState extends State<CustomerDetailScreen> {
         box('Credit Limit',
             a.creditLimit > 0 ? '₹${a.creditLimit.toStringAsFixed(0)}' : '—',
             over ? const Color(0xFFFFEBEE) : null),
+        // Overdue past the payment terms, as the credit sync wrote it - the
+        // figure that sends an order to the GM, so the same one is shown here
+        // (14 Dec 2026, the user: show the overdue). The invoice list below
+        // dates each bill.
+        box(
+            overdueDaysOf(c) > 0 && overduePastTerms(c) > kOverdueTolerance
+                ? 'Overdue · ${overdueDaysOf(c)}d'
+                : 'Overdue',
+            '₹${overduePastTerms(c).toStringAsFixed(0)}',
+            overduePastTerms(c) > kOverdueTolerance
+                ? const Color(0xFFFFEBEE)
+                : null),
       ]),
 
       // The freshness line and the debt-age boxes, back on 27 Nov 2026 at the
@@ -515,6 +528,10 @@ class _CustomerDetailScreenState extends State<CustomerDetailScreen> {
           // 2026): a rep asks, the manager or the GM decides.
           const SizedBox(height: 12),
           CreditPeriodCustomerSection(customer: c, canAsk: Session.I.salesPerson != null),
+          // Every bill behind the figures above, each a PDF to open or send
+          // (14 Dec 2026).
+          const SizedBox(height: 12),
+          CustomerInvoicesSection(customer: c),
           const SizedBox(height: 16),
           CreditConditionsSection(customer: c['name'] as String),
           const SizedBox(height: 16),
