@@ -6,9 +6,11 @@ import 'package:manna_field_sales/core/errors.dart';
 import 'package:manna_field_sales/pdf/proforma_pdf.dart';
 import 'package:manna_field_sales/core/order_rules.dart';
 import 'package:manna_field_sales/models/order_ref.dart';
+import 'package:manna_field_sales/screens/orders/order_detail_screen.dart';
 import 'package:manna_field_sales/screens/orders/order_screen.dart';
 import 'package:manna_field_sales/services/api.dart';
 import 'package:manna_field_sales/widgets/info_box.dart';
+import 'package:manna_field_sales/widgets/sap_sent_chips.dart';
 
 class LeadOrderDetailScreen extends StatefulWidget {
   final String orderName;
@@ -24,6 +26,23 @@ class _LeadOrderDetailScreenState extends State<LeadOrderDetailScreen> {
   Map<String, dynamic> _order = {};
   bool _busy = false;
 
+  /// The Sales Order this lead order became, once a manager approved it -
+  /// read so the rep sees where it stands in SAP (14 Dec 2026, the user:
+  /// "show the lead order's status in the app"). Null until it exists, or
+  /// when it cannot be read; the lead order still shows without it.
+  Map<String, dynamic>? _raised;
+
+  /// The Sales Order's name: `sales_order`, written since 3 Dec 2026, or the
+  /// "raised as SAL-ORD-..." the approval note has carried throughout.
+  String get _raisedAs {
+    final f = '${_order['sales_order'] ?? ''}'.trim();
+    if (f.isNotEmpty && f != 'null') return f;
+    return RegExp(r'SAL-ORD-\d{4}-\d+')
+            .firstMatch('${_order['approval_remarks'] ?? ''}')
+            ?.group(0) ??
+        '';
+  }
+
   @override
   void initState() {
     super.initState();
@@ -32,6 +51,14 @@ class _LeadOrderDetailScreenState extends State<LeadOrderDetailScreen> {
 
   Future<void> _load() async {
     _order = await Api.getLeadOrder(widget.orderName);
+    final so = _raisedAs;
+    if (so.isNotEmpty) {
+      try {
+        _raised = await Api.getOrder(so);
+      } catch (_) {
+        _raised = null;
+      }
+    }
   }
 
   void _snack(String m) => ScaffoldMessenger.of(context).showSnackBar(
@@ -115,6 +142,25 @@ class _LeadOrderDetailScreenState extends State<LeadOrderDetailScreen> {
                       child: Text('Status: $status',
                           style: const TextStyle(fontWeight: FontWeight.w600))),
                 ])),
+            if (_raisedAs.isNotEmpty) ...[
+              const SizedBox(height: 10),
+              Card(
+                margin: EdgeInsets.zero,
+                child: ListTile(
+                  leading: const Icon(Icons.check_circle, color: Colors.green),
+                  title: Text('Order $_raisedAs'),
+                  subtitle: _raised == null
+                      ? const Text('Approved and raised as a customer order.')
+                      : SapSentChips(order: _raised!),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () => Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                          builder: (_) =>
+                              OrderDetailScreen(orderName: _raisedAs))),
+                ),
+              ),
+            ],
             const Divider(height: 28),
             if (status == 'Pending Approval')
               const InfoBox(
