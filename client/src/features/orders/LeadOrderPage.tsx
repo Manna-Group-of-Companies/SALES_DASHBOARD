@@ -28,6 +28,8 @@ import type { LeadOrder } from '@/domain/types';
 import { leadOrderApproved } from '@/domain/orderStatus';
 import { formatDate } from '@/domain/orderRules';
 import { Api, type LeadGaps } from '@/api/client';
+import type { OrderDetail } from '@/domain/types';
+import { SapSentLine } from '@/components/common/SapSentLine';
 import { useAppSelector } from '@/store/hooks';
 import { selectUser } from '@/store/selectors';
 import { Alert, Badge, Button, Card, Empty } from '@/components/ui';
@@ -53,6 +55,26 @@ export function LeadOrderPage() {
   );
 
   const reload = useCallback(() => setTick((t) => t + 1), []);
+
+  // The Sales Order this lead order became (14 Dec 2026: a converted lead
+  // order said "raised as SAL-ORD-..." and nothing about where that order
+  // stood, so the manager had to go and find it). Read off the note the
+  // conversion writes, since the lead order keeps no field the page reads.
+  const raisedAs = /SAL-ORD-\d{4}-\d+/.exec(order?.approvalRemarks ?? '')?.[0] ?? '';
+  const [raised, setRaised] = useState<OrderDetail | null>(null);
+  useEffect(() => {
+    let live = true;
+    setRaised(null);
+    if (raisedAs) {
+      Api.sales
+        .getOrder(raisedAs)
+        .then((o) => live && setRaised(o))
+        .catch(() => undefined);
+    }
+    return () => {
+      live = false;
+    };
+  }, [raisedAs, tick]);
 
   useEffect(() => {
     let live = true;
@@ -246,6 +268,12 @@ export function LeadOrderPage() {
             <div className="mt-16">
               <Alert tone="ok" title={order.status}>
                 {order.approvalRemarks || undefined}
+                {raisedAs && (
+                  <div style={{ marginTop: 8, display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
+                    <Link to={`/orders/${encodeURIComponent(raisedAs)}`}>Open {raisedAs} →</Link>
+                    {raised && <SapSentLine order={raised} />}
+                  </div>
+                )}
               </Alert>
             </div>
           ) : (
