@@ -65,11 +65,13 @@ FIELDS = ["name", "status", "product_line", "item_type", "pattern", "size", "cus
           "decided_by", "decided_on"]
 # The new price-list names with the old quality in brackets (17 Nov 2026), and
 # the old names still, for requests queued on a phone before it was updated.
-# 14 Dec 2026, the user: Verdo and Erdo split, ROX (SF), Surya alone. The
+# 14 Dec 2026, the user: Verdo split into Polygold and Diamond (Erdo (Diamond)
+# that morning, Verdo (Diamond) from the afternoon; Erdo still accepted from
+# phones that queued it), ROX (SF), Surya alone. The
 # 17 Nov names stay for requests queued on a phone before that.
-LINES = ["Manna Double Blue (Black Pearl)", "Manna Blue (Platinum)", "Verdo (Polygold)", "Erdo (Diamond)",
+LINES = ["Manna Double Blue (Black Pearl)", "Manna Blue (Platinum)", "Verdo (Polygold)", "Verdo (Diamond)",
          "ROX (Silver)", "ROX (SF)", "Surya", "Bonding Gum", "Solution", "Other",
-         "Verdo (Polygold & Diamond)", "Rox (Silver)", "Surya (SF)",
+         "Erdo (Diamond)", "Verdo (Polygold & Diamond)", "Rox (Silver)", "Surya (SF)",
          "Black Pearl", "Platinum", "Silver", "Polygold", "Diamond", "Hot"]
 TYPES = ["Precured", "Hot", "Bonding Gum", "Solution", "Other"]
 UNITS = ["Rolls", "Kg", "Nos", "Litre"]

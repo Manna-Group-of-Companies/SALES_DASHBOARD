@@ -35,7 +35,7 @@ void main() {
       'Manna Double Blue (Black Pearl)',
       'Manna Blue (Platinum)',
       'Verdo (Polygold)',
-      'Erdo (Diamond)',
+      'Verdo (Diamond)',
       'ROX (Silver)',
       'ROX (SF)',
       'Surya',

@@ -50,13 +50,15 @@ int itemRequestsWaitingOn(String? role, Iterable<ItemRequest> rows) {
 /// manna_item_request still accepts the old names too, for requests already
 /// queued on a phone (app/server/item_request.py LINES).
 ///
-/// 14 Dec 2026, the user: Verdo and Erdo split, ROX gets SF, Surya stands
+/// 14 Dec 2026, the user: Verdo split into Polygold and Diamond ("Erdo" for
+/// the Diamond line the same morning, renamed Verdo (Diamond) that afternoon),
+/// ROX gets SF, Surya stands
 /// alone. Other needs a description ([kItemRequestOther]).
 const List<String> kItemRequestLines = [
   'Manna Double Blue (Black Pearl)',
   'Manna Blue (Platinum)',
   'Verdo (Polygold)',
-  'Erdo (Diamond)',
+  'Verdo (Diamond)',
   'ROX (Silver)',
   'ROX (SF)',
   'Surya',
