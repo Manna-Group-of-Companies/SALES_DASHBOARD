@@ -2742,6 +2742,16 @@ function Get-ApprovalRemarksText {
     return ($lines -join "`n")
 }
 
+function Test-RemarksFieldRefused {
+    # Whether SAP refused a POST because it does not know U_ApprovalRemarks.
+    # On 14 Dec 2026 the field existed in both companies but the Service Layer
+    # still answered "Property 'U_ApprovalRemarks' of 'Document' is invalid":
+    # it reads user fields when it starts. Until it is restarted, an order with
+    # remarks would be refused whole. Pure.
+    param([string] $Text)
+    return ("$Text" -match 'U_ApprovalRemarks')
+}
+
 function Get-ErpOrderRemarks {
     # The order's Manna Credit Comment rows (Get-ApprovalRemarksText). A
     # failure is the caller's to swallow: remarks never hold an order back.
@@ -4450,6 +4460,13 @@ try {
                                 }
 
                                 $post = Invoke-MtSalesOrderPost -BaseUrl $sapUrl -Session $mfSess -Payload $body -UseSkipCert $useSkip
+                                # The remarks never cost the order: a SAP that does not know the
+                                # field yet (Test-RemarksFieldRefused) gets it again without them.
+                                if ($null -eq $post.Created -and $body.Contains('U_ApprovalRemarks') -and (Test-RemarksFieldRefused "$($post.Body) $($post.Text)")) {
+                                    Write-Log WARN ("PASS M {0}: SAP does not know U_ApprovalRemarks yet (restart the Service Layer) - posting the order without the remarks." -f $name)
+                                    $body.Remove('U_ApprovalRemarks')
+                                    $post = Invoke-MtSalesOrderPost -BaseUrl $sapUrl -Session $mfSess -Payload $body -UseSkipCert $useSkip
+                                }
                                 if ($null -eq $post.Created) {
                                     $pf = Get-MtPostFailure -Status $post.Status -Body $post.Body
                                     if ($pf.Kind -eq 'refusal') { $null = Write-MfRefusal -Name $name -Message $pf.Message -When $mfNow -IsDryRun $false }

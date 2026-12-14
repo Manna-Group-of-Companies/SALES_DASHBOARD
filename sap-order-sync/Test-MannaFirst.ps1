@@ -240,6 +240,10 @@ $br = New-MfSalesOrderBody -Plan $plan -CardCode 'C-1183' -OrderName 'SAL-ORD-20
         -ApprovalRemarks "GM (Rajiv): Cheque received" -Settings $mt
 Check 'remarks go to U_ApprovalRemarks' ($br.U_ApprovalRemarks -ceq 'GM (Rajiv): Cheque received') $br.U_ApprovalRemarks
 Check 'and never into Comments, which B1if reads the rep from' ($br.Comments -eq 'From ERPNext SAL-ORD-2026-00321 - rep Anil') $br.Comments
+Check 'the Service Layer not knowing the field is recognised' (Test-RemarksFieldRefused '{"error":{"code":-1000,"message":{"lang":"en-us","value":"Property ''U_ApprovalRemarks'' of ''Document''is invalid"}}}')
+Check 'any other refusal is not' (-not (Test-RemarksFieldRefused '{"error":{"message":{"value":"Item PMB001 is inactive"}}}'))
+$br.Remove('U_ApprovalRemarks')
+Check 'the body can drop the remarks for the retry' (-not $br.Contains('U_ApprovalRemarks') -and $br.CardCode -eq 'C-1183')
 
 # ------------------------------------------------------------------------------
 Write-Host "`nThe customer, with the state left to the tax code" -ForegroundColor Cyan
