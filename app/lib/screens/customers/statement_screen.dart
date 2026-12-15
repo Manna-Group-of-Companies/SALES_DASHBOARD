@@ -1,7 +1,8 @@
 // A customer's statement: what is owed, what is overdue, and every bill
 // behind it, each one a PDF to share or download (the user, 14 Dec 2026:
 // "show a statement and statement clicking time show the overdue invoice and
-// share the invoice and download the pdf").
+// share the invoice and download the pdf"; every invoice, not only the
+// overdue ones, since 15 Dec 2026).
 //
 // Figures are SAP's, from the `SAP Invoice` mirror (core/sap_invoices.dart);
 // the PDFs are built on the phone (pdf/invoice_pdf.dart). Who may open it
@@ -191,30 +192,30 @@ class _StatementScreenState extends State<StatementScreen> {
                 'Due $due',
                 style: const TextStyle(fontSize: 12, color: _muted),
               ),
-            // Only an overdue bill is offered as a PDF (the user, 14 Dec 2026:
-            // "only download the overdue invoice") - that is the one a rep sends
-            // to chase. The others are listed for reference.
-            if (late > 0)
-              Row(
-                mainAxisAlignment: MainAxisAlignment.end,
-                children: [
-                  TextButton.icon(
-                    onPressed: _busy
-                        ? null
-                        : () => _invoice(inv, PdfAction.download),
-                    icon: const Icon(Icons.download, size: 18),
-                    label: const Text('Download'),
-                  ),
-                  TextButton.icon(
-                    style: TextButton.styleFrom(foregroundColor: _green),
-                    onPressed: _busy
-                        ? null
-                        : () => _invoice(inv, PdfAction.share),
-                    icon: const Icon(Icons.share, size: 18),
-                    label: const Text('Share'),
-                  ),
-                ],
-              ),
+            // Every bill is offered as a PDF of its own, overdue, not yet due
+            // or paid (the user, 15 Dec 2026: not just the statement - each
+            // invoice downloadable from inside it). This replaces 14 Dec's
+            // "only download the overdue invoice".
+            Row(
+              mainAxisAlignment: MainAxisAlignment.end,
+              children: [
+                TextButton.icon(
+                  onPressed: _busy
+                      ? null
+                      : () => _invoice(inv, PdfAction.download),
+                  icon: const Icon(Icons.download, size: 18),
+                  label: const Text('Download'),
+                ),
+                TextButton.icon(
+                  style: TextButton.styleFrom(foregroundColor: _green),
+                  onPressed: _busy
+                      ? null
+                      : () => _invoice(inv, PdfAction.share),
+                  icon: const Icon(Icons.share, size: 18),
+                  label: const Text('Share'),
+                ),
+              ],
+            ),
           ],
         ),
       ),
