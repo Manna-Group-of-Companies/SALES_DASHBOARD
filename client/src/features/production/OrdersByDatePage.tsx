@@ -17,7 +17,7 @@ import { Api } from '@/api/client';
 import { UNITS } from '@/api/endpoints';
 import { formatDate } from '@/domain/orderRules';
 import { PO_STATUS, statusPill } from '@/domain/orderStatus';
-import { PLANT_STATUS_LABEL, plantStatus, sapNumbers, type PlantOrder } from '@/domain/plantBoard';
+import { PLANT_STATUS_LABEL, placedTime, plantStatus, sapNumbers, type PlantOrder } from '@/domain/plantBoard';
 import { frappeToday } from '@/domain/serverClock';
 import { useAppSelector } from '@/store/hooks';
 import { selectUser } from '@/store/selectors';
@@ -82,6 +82,7 @@ export function OrdersByDatePage() {
         Order: o.id,
         'SAP order': sapNumbers(o),
         'Order date': o.placedOn,
+        'Order time': placedTime(o.placedAt),
         'Delivery date': o.deliveryDate ?? '',
         Customer: o.customerName,
         Rep: o.rep,
@@ -171,9 +172,10 @@ export function OrdersByDatePage() {
             <thead>
               <tr>
                 <th>Order</th>
+                <th>Placed</th>
                 <th>Customer</th>
                 <th>Rep · Route</th>
-                <th>{by === 'delivery' ? 'Order date' : 'Delivery'}</th>
+                <th>Delivery</th>
                 <th>Status</th>
                 <th>Items</th>
               </tr>
@@ -185,12 +187,18 @@ export function OrdersByDatePage() {
                     <div className="mono">{o.id}</div>
                     {sapNumbers(o) && <div className="tiny dim">{sapNumbers(o)}</div>}
                   </td>
+                  {/* The time it came in (the user, 15 Dec 2026); the day too
+                      when the page is listing a delivery date. */}
+                  <td style={{ whiteSpace: 'nowrap' }}>
+                    <div>{placedTime(o.placedAt) || '—'}</div>
+                    {by === 'delivery' && <div className="tiny dim">{formatDate(o.placedOn)}</div>}
+                  </td>
                   <td>{o.customerName}</td>
                   <td>
                     <div>{o.rep}</div>
                     <div className="tiny dim">{o.route}</div>
                   </td>
-                  <td>{formatDate((by === 'delivery' ? o.placedOn : o.deliveryDate) ?? '')}</td>
+                  <td>{formatDate(o.deliveryDate ?? '')}</td>
                   <td style={{ maxWidth: 240 }}>
                     <div>{stateOf(o)}</div>
                     {remarkOf(o) && <div className="tiny" style={{ color: 'var(--danger)' }}>{remarkOf(o)}</div>}

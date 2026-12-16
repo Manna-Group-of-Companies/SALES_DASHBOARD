@@ -6,6 +6,7 @@ import {
   onPlantBoard,
   plantCounts,
   plantGroups,
+  placedTime,
   plantStatus,
   sapNumbers,
   weekTag,
@@ -174,5 +175,23 @@ describe('packsText', () => {
     expect(packsText({ rolls: 4, qty: 4, category: 'PCTR' }, 120)).toBe('4 rolls');
     expect(packsText({ rolls: 600, qty: 600, category: 'CTR' }, 600)).toBe('');
     expect(packsText({ rolls: 6, qty: 6, category: 'Vulcanizing Solution' }, 30)).toBe('6 cans');
+  });
+});
+
+describe('placedTime', () => {
+  it('reads the time as the site wrote it, in 12-hour form', () => {
+    expect(placedTime('2026-12-15 10:28:31.123456')).toBe('10:28 am');
+    expect(placedTime('2026-12-15 18:05:00')).toBe('6:05 pm');
+  });
+
+  it('calls midnight and noon 12, never 0', () => {
+    expect(placedTime('2026-12-15 00:07:00')).toBe('12:07 am');
+    expect(placedTime('2026-12-15 12:30:00')).toBe('12:30 pm');
+  });
+
+  it('shows nothing rather than a made-up time when there is none', () => {
+    expect(placedTime(undefined)).toBe('');
+    expect(placedTime('')).toBe('');
+    expect(placedTime('2026-12-15')).toBe('');
   });
 });

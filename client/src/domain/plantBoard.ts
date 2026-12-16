@@ -49,6 +49,11 @@ export interface PlantOrder {
   route: string;
   unit?: string;
   placedOn: string;
+  /**
+   * When the order was saved - its `creation`, in the site's time (IST), as
+   * Frappe gives it: "2026-12-15 10:28:31.123456". Read only where shown.
+   */
+  placedAt?: string;
   deliveryDate?: string;
   poStatus: string;
   /** Manna Treads SAP DocNum. */
@@ -313,4 +318,19 @@ export function plantCounts(groups: PlantGroup[], seen: Record<string, number>, 
     }
   }
   return { fresh, overdue, dueToday, dueTomorrow, thisWeek, nextWeek };
+}
+
+/**
+ * The time of day an order was placed, "10:28 am", from its `creation`
+ * (the user, 15 Dec 2026: Orders by Date shows when each order came in).
+ *
+ * Read off the string, not through `Date`: Frappe writes the site's own time
+ * (IST) with no zone, and a browser would read it as its own local time. ''
+ * when there is no time to show.
+ */
+export function placedTime(creation: string | undefined): string {
+  const m = /^\d{4}-\d{2}-\d{2}[ T](\d{2}):(\d{2})/.exec(creation ?? '');
+  if (!m) return '';
+  const h = Number(m[1]);
+  return `${h % 12 || 12}:${m[2]} ${h < 12 ? 'am' : 'pm'}`;
 }

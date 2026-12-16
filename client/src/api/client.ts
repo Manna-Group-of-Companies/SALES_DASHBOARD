@@ -4374,7 +4374,7 @@ async function listOrdersForDay(
 /** Sales Orders matching `filters`, earliest delivery first, each with its lines. */
 async function readOrdersWithLines(filters: Filter[]): Promise<PlantOrder[]> {
   const rows = await listDocs<Record<string, unknown>>(DOCTYPE.salesOrder, {
-    fields: ['name', 'modified', ...Object.values(SALES_ORDER_FIELD)],
+    fields: ['name', 'modified', 'creation', ...Object.values(SALES_ORDER_FIELD)],
     filters,
     orderBy: `${SALES_ORDER_FIELD.deliveryDate} asc`,
     limit: 0,
@@ -4410,6 +4410,7 @@ async function readOrdersWithLines(filters: Filter[]): Promise<PlantOrder[]> {
       route: isLinkSet(route) ? (route as string) : 'No route set',
       unit: str(r[SALES_ORDER_FIELD.unit]),
       placedOn: (str(r[SALES_ORDER_FIELD.placedOn]) ?? '').slice(0, 10),
+      placedAt: notNull(str(r.creation)),
       deliveryDate: (str(r[SALES_ORDER_FIELD.deliveryDate]) ?? '').slice(0, 10) || undefined,
       poStatus: str(r[SALES_ORDER_FIELD.poStatus]) ?? '',
       mtSalesOrder: notNull(str(r[SALES_ORDER_FIELD.mtSalesOrder])),
