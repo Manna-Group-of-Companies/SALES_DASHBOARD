@@ -207,7 +207,8 @@ const HR_SHARED: Role[] = ['hr', 'accounts_staff'];
 // The accountant answers; HR and accounts staff read them (10-11 Nov 2026).
 // Managers and the GM approve new requests before the accountant sees them (12 Nov 2026).
 // Not the accountant since 12 Nov 2026 (the user): the accounts staff answer them now.
-const ITEM_REQUESTS: Role[] = ['hr', 'accounts_staff', 'sales_manager', 'general_manager'];
+// The production manager is the plant in Share to Plant (17 Dec 2026).
+const ITEM_REQUESTS: Role[] = ['hr', 'accounts_staff', 'sales_manager', 'general_manager', 'production_manager'];
 // Temporary credit extensions (16 Nov 2026): every manager and the GM; the server decides the rest.
 const CREDIT_EXTENSIONS: Role[] = ['sales_manager', 'general_manager'];
 

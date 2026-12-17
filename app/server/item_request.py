@@ -2,12 +2,15 @@
 #   Name          : manna_item_request
 #   Script Type   : API
 #   API Method    : manna_item_request
-#   Args (POST)   : action = list | submit | approve | decide
-#     list    : status (optional)
-#     submit  : product_line, item_type, pattern, size, customer, quantity,
-#               unit, note, photo (a file_url already uploaded)
-#     approve : name, decision = Approve | Reject, note (needed to Reject)
-#     decide  : name, status = Done | Rejected, item_code (Done), reply
+#   Args (POST)   : action = list | submit | approve | share_plant | plant_reply | decide
+#     list        : status (optional)
+#     submit      : product_line, item_type, pattern, size, customer, quantity,
+#                   unit, note, photo (a file_url already uploaded)
+#     approve     : name, decision = Approve | Reject, note (needed to Reject)
+#     share_plant : name, note (optional, for the plant)
+#     plant_reply : name, bom, roll_weight, size, remarks (a BOM or a remark)
+#     decide      : name, status = Done | Rejected, item_code and
+#                   item_description (Done), reply (needed to Reject)
 #
 # Item requests (10 Nov 2026): a rep asks for a product that is not in the
 # catalogue; the accountant creates it in SAP and answers with its code, or
@@ -34,6 +37,17 @@
 #   - HR (User.custom_is_hr_manager): lists every request, decides none
 #     (10 Nov 2026);
 #   - anyone with a Sales Person: submits, and lists their own.
+# Share to Plant (17 Dec 2026, the user): an approved request is not made
+# straight away. Accounts share it to the plant ("With Plant"); the production
+# manager of Manna Treads (User.custom_is_production_manager, with
+# custom_production_company "Manna Treads") fills in what the plant will
+# make - BOM, roll weight, size, remarks - and shares it back ("Plant Done").
+# Only then do accounts create the item in SAP and answer Done with its code
+# and description, which is what the rep's app shows before an order is put
+# against it. The plant sees only the requests shared to it, never the
+# customer (production sees the rep, not the customer: 26 Sep 2026). The
+# stage rule is next_status below, pinned by the fixture's transitions.
+#
 # Done is the accounts staff's word that the item exists in SAP; it does not
 # create anything. Item codes reach ERPNext from SAP. ("With accountant", the
 # stage's name in both apps, means with accounts.)
@@ -50,6 +64,13 @@ is_sys = user == "Administrator" or bool(frappe.get_all(
 # Who answers: the accounts staff (12 Nov 2026; the accountant until then).
 is_acct = is_sys or frappe.utils.cint(frappe.db.get_value("User", user, "custom_is_accounts_staff")) == 1
 is_hr = frappe.utils.cint(frappe.db.get_value("User", user, "custom_is_hr_manager")) == 1
+# The plant: Manna Treads' production manager (17 Dec 2026) - the plant that
+# makes the tread rubber the reps ask for. Saju (Manna Tyre Retreads) and
+# Renjith (Manna Tyres UAE) carry the same flag and are not it.
+PLANT_COMPANY = "Manna Treads"
+is_plant = is_sys or (
+    frappe.utils.cint(frappe.db.get_value("User", user, "custom_is_production_manager")) == 1
+    and (frappe.db.get_value("User", user, "custom_production_company") or "").strip() == PLANT_COMPANY)
 is_gm = is_sys or frappe.utils.cint(frappe.db.get_value("User", user, "custom_is_general_manager")) == 1
 mine = frappe.get_all("Sales Person", filters={"custom_user": user, "is_group": 0},
                       fields=["name", "custom_team_manager"], limit=1)
@@ -62,7 +83,9 @@ if not managed and me and my_team and me.strip().lower().startswith(my_team.lowe
 FIELDS = ["name", "status", "product_line", "item_type", "pattern", "size", "customer", "quantity", "unit",
           "note", "photo", "sales_person", "team", "requested_by", "requested_on",
           "approved_by", "approved_on", "manager_note", "item_code", "reply",
-          "decided_by", "decided_on"]
+          "decided_by", "decided_on", "item_description",
+          "plant_note", "plant_shared_by", "plant_shared_on",
+          "plant_bom", "plant_roll_weight", "plant_size", "plant_remarks", "plant_by", "plant_on"]
 # The new price-list names with the old quality in brackets (17 Nov 2026), and
 # the old names still, for requests queued on a phone before it was updated.
 # 14 Dec 2026, the user: Verdo split into Polygold and Diamond (Erdo (Diamond)
@@ -77,6 +100,29 @@ TYPES = ["Precured", "Hot", "Bonding Gum", "Solution", "Other"]
 UNITS = ["Rolls", "Kg", "Nos", "Litre"]
 
 
+# ---- rule: shared/fixtures/item_request_flow.json ----
+# test_item_request.py runs the text between these two markers against the
+# fixture's transitions. Keep it a leaf.
+
+
+def next_status(action, status, actor):
+    """The status [action] by [actor] ("accounts" or "plant") moves a request to, or "" when refused."""
+    if action == "share_plant":
+        return "With Plant" if status == "Pending" and actor == "accounts" else ""
+    if action == "plant_reply":
+        return "Plant Done" if status == "With Plant" and actor == "plant" else ""
+    if action == "done":
+        # Only once the plant has shared it back; Done again corrects the code.
+        return "Done" if status in ("Plant Done", "Done") and actor == "accounts" else ""
+    if action == "reject":
+        ok = ("Pending", "With Plant", "Plant Done", "Done", "Rejected")
+        return "Rejected" if status in ok and actor == "accounts" else ""
+    return ""
+
+
+# ---- end rule ----
+
+
 def clean(v):
     s = (v or "")
     s = s.strip() if isinstance(s, str) else str(s)
@@ -88,14 +134,19 @@ if action == "list":
     status = clean(frappe.form_dict.get("status"))
     if status:
         filters["status"] = status
+    plant_only = False
     if is_acct or is_hr or is_gm:
         pass
+    elif is_plant:
+        # The plant sees what was shared to it, and nothing else.
+        filters["plant_shared_on"] = ["is", "set"]
+        plant_only = True
     elif managed:
         filters["team"] = managed
     elif me:
         filters["sales_person"] = me
     else:
-        frappe.throw("Only a rep, a manager, accounts or HR can see item requests.")
+        frappe.throw("Only a rep, a manager, accounts, HR or the plant can see item requests.")
     rows = frappe.get_all("Manna Item Request", filters=filters, fields=FIELDS,
                           order_by="creation desc", limit_page_length=500)
     names = {}
@@ -103,11 +154,15 @@ if action == "list":
         if r.customer and r.customer not in names:
             names[r.customer] = frappe.db.get_value("Customer", r.customer, "customer_name") or r.customer
         r["customer_name"] = names.get(r.customer, "") if r.customer else ""
-        for k in ("requested_on", "approved_on", "decided_on"):
+        if plant_only:
+            r["customer"] = ""
+            r["customer_name"] = ""
+        for k in ("requested_on", "approved_on", "decided_on", "plant_shared_on", "plant_on"):
             r[k] = str(r[k] or "")
         # Whether this user may approve it now - the same test the approve action makes.
         r["can_approve"] = 1 if (r.status == "Pending Manager"
                                  and (is_gm or (managed and (r.team or "") == managed))) else 0
+        r["can_plant"] = 1 if (is_plant and next_status("plant_reply", r.status, "plant")) else 0
     frappe.response["message"] = rows
 
 elif action == "submit":
@@ -181,26 +236,81 @@ elif action == "approve":
     doc.save(ignore_permissions=True)
     frappe.response["message"] = {"name": doc.name, "status": doc.status}
 
+elif action == "share_plant":
+    if not is_acct:
+        frappe.throw("Only accounts staff can share a request to the plant.", frappe.PermissionError)
+    name = clean(frappe.form_dict.get("name"))
+    if not name or not frappe.db.exists("Manna Item Request", name):
+        frappe.throw("Request not found.")
+    doc = frappe.get_doc("Manna Item Request", name)
+    to = next_status("share_plant", doc.status, "accounts")
+    if not to:
+        frappe.throw("Only a request approved by the manager and waiting for accounts can go to the plant.")
+    doc.status = to
+    doc.plant_note = clean(frappe.form_dict.get("note"))
+    doc.plant_shared_by = user
+    doc.plant_shared_on = frappe.utils.now()
+    doc.save(ignore_permissions=True)
+    frappe.response["message"] = {"name": doc.name, "status": doc.status}
+
+elif action == "plant_reply":
+    if not is_plant:
+        frappe.throw("Only the production manager can answer for the plant.", frappe.PermissionError)
+    name = clean(frappe.form_dict.get("name"))
+    if not name or not frappe.db.exists("Manna Item Request", name):
+        frappe.throw("Request not found.")
+    doc = frappe.get_doc("Manna Item Request", name)
+    to = next_status("plant_reply", doc.status, "plant")
+    if not to:
+        frappe.throw("This request is not with the plant.")
+    bom = clean(frappe.form_dict.get("bom"))
+    remarks = clean(frappe.form_dict.get("remarks"))
+    if not (bom or remarks):
+        frappe.throw("Enter the BOM, or say in the remarks why there is none.")
+    weight = frappe.utils.flt(frappe.form_dict.get("roll_weight"))
+    if weight < 0:
+        frappe.throw("The roll weight cannot be negative.")
+    doc.status = to
+    doc.plant_bom = bom
+    doc.plant_roll_weight = weight
+    doc.plant_size = clean(frappe.form_dict.get("size"))
+    doc.plant_remarks = remarks
+    doc.plant_by = user
+    doc.plant_on = frappe.utils.now()
+    doc.save(ignore_permissions=True)
+    frappe.response["message"] = {"name": doc.name, "status": doc.status}
+
 elif action == "decide":
     if not is_acct:
         frappe.throw("Only accounts staff can answer item requests.", frappe.PermissionError)
     name = clean(frappe.form_dict.get("name"))
     if not name or not frappe.db.exists("Manna Item Request", name):
         frappe.throw("Request not found.")
-    if frappe.db.get_value("Manna Item Request", name, "status") == "Pending Manager":
-        frappe.throw("The manager has not approved this request yet.")
+    doc = frappe.get_doc("Manna Item Request", name)
     status = clean(frappe.form_dict.get("status"))
     if status not in ("Done", "Rejected"):
         frappe.throw("Choose Done or Rejected.")
+    to = next_status("done" if status == "Done" else "reject", doc.status, "accounts")
+    if not to:
+        if doc.status == "Pending Manager":
+            frappe.throw("The manager has not approved this request yet.")
+        if status == "Done" and doc.status == "Pending":
+            frappe.throw("Share it to the plant first: the item is created once the plant shares it back.")
+        if status == "Done" and doc.status == "With Plant":
+            frappe.throw("The plant has not shared it back yet.")
+        frappe.throw("This request cannot be answered now.")
     code = clean(frappe.form_dict.get("item_code"))
+    desc = clean(frappe.form_dict.get("item_description"))
     reply = clean(frappe.form_dict.get("reply"))
     if status == "Done" and not code:
         frappe.throw("Enter the item code created in SAP.")
+    if status == "Done" and not desc:
+        frappe.throw("Enter the item description as it is in SAP.")
     if status == "Rejected" and not reply:
         frappe.throw("Say why it is rejected.")
-    doc = frappe.get_doc("Manna Item Request", name)
-    doc.status = status
+    doc.status = to
     doc.item_code = code if status == "Done" else ""
+    doc.item_description = desc if status == "Done" else ""
     doc.reply = reply
     doc.decided_by = user
     doc.decided_on = frappe.utils.now()

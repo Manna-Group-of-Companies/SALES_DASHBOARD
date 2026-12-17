@@ -87,7 +87,7 @@ class _RequestCard extends StatelessWidget {
     final color = switch (r.status) {
       'Done' => const Color(0xFF2E7D32),
       'Rejected' => Colors.red.shade700,
-      kItemRequestWithAccountant => const Color(0xFF1565C0),
+      kItemRequestWithAccountant || kItemRequestWithPlant || kItemRequestBackFromPlant => const Color(0xFF1565C0),
       _ => const Color(0xFFB26A00),
     };
     final qty = r.quantity > 0 ? '${trimQty(r.quantity)} ${r.unit}'.trim() : '';
@@ -125,7 +125,9 @@ class _RequestCard extends StatelessWidget {
           ],
           if (r.status == 'Done' && r.itemCode.isNotEmpty) ...[
             const SizedBox(height: 6),
-            Text('Item code: ${r.itemCode}', style: const TextStyle(fontWeight: FontWeight.w600, color: Color(0xFF2E7D32))),
+            Text('Item created: ${r.itemCode}', style: const TextStyle(fontWeight: FontWeight.w600, color: Color(0xFF2E7D32))),
+            if (r.itemDescription.isNotEmpty)
+              Text(r.itemDescription, style: const TextStyle(fontSize: 13, color: Color(0xFF2E7D32))),
           ],
           if (r.reply.isNotEmpty) ...[
             const SizedBox(height: 4),
@@ -266,7 +268,15 @@ class _ItemRequestApprovalsScreenState extends State<ItemRequestApprovalsScreen>
                 const SizedBox(height: 8),
               ],
               Wrap(spacing: 8, runSpacing: 4, children: [
-                for (final tab in [kItemRequestWithManager, kItemRequestWithAccountant, 'Done', 'Rejected', 'all'])
+                for (final tab in [
+                  kItemRequestWithManager,
+                  kItemRequestWithAccountant,
+                  kItemRequestWithPlant,
+                  kItemRequestBackFromPlant,
+                  'Done',
+                  'Rejected',
+                  'all'
+                ])
                   chip(tab),
               ]),
               const SizedBox(height: 8),

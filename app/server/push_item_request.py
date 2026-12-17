@@ -10,6 +10,9 @@
 #                      team), on the phone;
 #   Pending         -> the accounts staff (User.custom_is_accounts_staff),
 #                      on the dashboard in their browser and on any phone;
+#   With Plant      -> Manna Treads' production manager, the plant
+#                      (17 Dec 2026, Share to Plant);
+#   Plant Done      -> the accounts staff again: the plant shared it back;
 #   Done            -> the rep who asked, with the new SAP item code;
 #   Rejected        -> the rep who asked, with the reason - whether the
 #                      manager or accounts rejected it.
@@ -41,7 +44,7 @@ try:
     url = (frappe.db.get_single_value(SETTINGS, "relay_url") or "").strip()
     secret = (frappe.db.get_single_value(SETTINGS, "relay_secret") or "").strip()
 
-    if enabled and url and secret and changed and status in ("Pending Manager", "Pending", "Done", "Rejected"):
+    if enabled and url and secret and changed and status in ("Pending Manager", "Pending", "With Plant", "Plant Done", "Done", "Rejected"):
         actor = frappe.session.user
         rep = (doc.get("sales_person") or "").strip()
         team = (doc.get("team") or "").strip()
@@ -75,10 +78,26 @@ try:
             approver = frappe.db.get_value("User", doc.get("approved_by") or actor, "full_name") or ""
             title = "Item request to create"
             text = "%s, for %s%s" % (what, rep_name, (" - approved by %s" % approver) if approver else "")
+        elif status == "With Plant":
+            # The plant never sees the customer (26 Sep 2026); the rep's name is fine.
+            screen = "plant"
+            # Manna Treads' plant only, as manna_item_request's is_plant; no demo login.
+            users += [u for u in frappe.get_all("User", filters={
+                "custom_is_production_manager": 1, "custom_production_company": "Manna Treads", "enabled": 1},
+                pluck="name") if not u.startswith("demo.")]
+            title = "Item request for the plant"
+            text = "%s, for %s - fill in the BOM and share it back" % (what, rep_name)
+        elif status == "Plant Done":
+            screen = "accounts"
+            users += frappe.get_all("User", filters={"custom_is_accounts_staff": 1, "enabled": 1}, pluck="name")
+            title = "Plant shared back: %s" % doc.name
+            text = "%s - BOM %s. Create the item in SAP" % (what, doc.get("plant_bom") or "-")
         elif status == "Done":
             users.append(rep_user)
             title = "Item created: %s" % (doc.get("item_code") or "")
-            text = "%s is in SAP as %s" % (what, doc.get("item_code") or "")
+            text = "%s is in SAP as %s%s - you can order it now" % (
+                what, doc.get("item_code") or "",
+                (" (%s)" % doc.get("item_description")) if doc.get("item_description") else "")
         else:
             users.append(rep_user)
             title = "Item request rejected"

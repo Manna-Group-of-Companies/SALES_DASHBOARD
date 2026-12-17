@@ -1,11 +1,33 @@
 {
-  "about": "Item requests go to the rep's manager first, then the accountant (12 Nov 2026, the user). A rep's new request is 'Pending Manager': the rep's team manager, or the GM for a rep with no team, approves it on to the accountant ('Pending') or rejects it with a reason. Accounts answer only an approved request: Done with the new SAP item code, or Rejected - the accounts staff (User.custom_is_accounts_staff) from 12 Nov 2026, the accountant until then; 'With accountant' and accountant_answers mean accounts. Who may approve is decided by the manna_item_request Server Script (app/server/item_request.py), which hands each row a can_approve flag; these cases pin what both apps call each stage and when they offer the accountant an answer. An unknown or empty status reads as still with the manager - the safe direction, because it offers nobody an answer. Implemented in app/lib/core/item_request.dart and client/src/api/itemRequests.ts.",
+  "about": "Item requests go to the rep's manager first, then accounts (12 Nov 2026, the user), then the plant and back (17 Dec 2026, the user: Share to Plant). A rep's new request is 'Pending Manager': the rep's team manager, or the GM for a rep with no team, approves it on to accounts ('Pending') or rejects it with a reason. Accounts share an approved request to the plant ('With Plant'); the production manager fills in the BOM, roll weight, size and remarks and shares it back ('Plant Done'); only then do accounts create the item in SAP and answer Done with its code and description, which is when the rep may order it. Accounts may reject at any stage after the manager. 'With accountant' and accountant_answers mean accounts (User.custom_is_accounts_staff); plant_answers means the production manager (User.custom_is_production_manager). Who may do what is decided by the manna_item_request Server Script (app/server/item_request.py, its next_status pinned by `transitions` through app/server/test_item_request.py), which hands each row can_approve and can_plant flags; `cases` pin what both apps call each stage and when they offer accounts or the plant an answer. An unknown or empty status reads as still with the manager - the safe direction, because it offers nobody an answer. Implemented in app/lib/core/item_request.dart and client/src/api/itemRequests.ts.",
   "cases": [
-    { "why": "A new request waits for the rep's manager; the accountant cannot answer it yet.", "status": "Pending Manager", "label": "With manager", "accountant_answers": false },
-    { "why": "Approved by the manager: now the accountant's.", "status": "Pending", "label": "With accountant", "accountant_answers": true },
-    { "why": "The accountant made the item in SAP.", "status": "Done", "label": "Done", "accountant_answers": false },
-    { "why": "Rejected, by the manager or by the accountant; the reply says why.", "status": "Rejected", "label": "Rejected", "accountant_answers": false },
-    { "why": "An unknown status is treated as still with the manager, so nobody is offered an answer.", "status": "", "label": "With manager", "accountant_answers": false },
-    { "why": "So is a status this version does not know.", "status": "Something New", "label": "With manager", "accountant_answers": false }
+    { "why": "A new request waits for the rep's manager; accounts cannot answer it yet.", "status": "Pending Manager", "label": "With manager", "accountant_answers": false, "plant_answers": false },
+    { "why": "Approved by the manager: now accounts', to share to the plant.", "status": "Pending", "label": "With accountant", "accountant_answers": true, "plant_answers": false },
+    { "why": "Shared to the plant: the plant fills in its data; accounts wait.", "status": "With Plant", "label": "With plant", "accountant_answers": false, "plant_answers": true },
+    { "why": "The plant shared it back: accounts create the item in SAP.", "status": "Plant Done", "label": "Back from plant", "accountant_answers": true, "plant_answers": false },
+    { "why": "Accounts made the item in SAP; the rep may order it.", "status": "Done", "label": "Done", "accountant_answers": false, "plant_answers": false },
+    { "why": "Rejected, by the manager or by accounts; the reply says why.", "status": "Rejected", "label": "Rejected", "accountant_answers": false, "plant_answers": false },
+    { "why": "An unknown status is treated as still with the manager, so nobody is offered an answer.", "status": "", "label": "With manager", "accountant_answers": false, "plant_answers": false },
+    { "why": "So is a status this version does not know.", "status": "Something New", "label": "With manager", "accountant_answers": false, "plant_answers": false }
+  ],
+  "transitions": [
+    { "why": "Accounts share an approved request to the plant.", "action": "share_plant", "from": "Pending", "actor": "accounts", "expect": "With Plant" },
+    { "why": "Not before the manager has approved it.", "action": "share_plant", "from": "Pending Manager", "actor": "accounts", "expect": "REFUSED" },
+    { "why": "The plant cannot share a request to itself.", "action": "share_plant", "from": "Pending", "actor": "plant", "expect": "REFUSED" },
+    { "why": "Not twice.", "action": "share_plant", "from": "With Plant", "actor": "accounts", "expect": "REFUSED" },
+    { "why": "The plant shares it back.", "action": "plant_reply", "from": "With Plant", "actor": "plant", "expect": "Plant Done" },
+    { "why": "Accounts cannot answer for the plant.", "action": "plant_reply", "from": "With Plant", "actor": "accounts", "expect": "REFUSED" },
+    { "why": "The plant answers only what was shared to it.", "action": "plant_reply", "from": "Pending", "actor": "plant", "expect": "REFUSED" },
+    { "why": "Accounts create the item once the plant has shared it back.", "action": "done", "from": "Plant Done", "actor": "accounts", "expect": "Done" },
+    { "why": "Not straight from accounts' queue: the plant comes first.", "action": "done", "from": "Pending", "actor": "accounts", "expect": "REFUSED" },
+    { "why": "Not while the plant has it.", "action": "done", "from": "With Plant", "actor": "accounts", "expect": "REFUSED" },
+    { "why": "Not before the manager has approved it.", "action": "done", "from": "Pending Manager", "actor": "accounts", "expect": "REFUSED" },
+    { "why": "Done again corrects the code or the description.", "action": "done", "from": "Done", "actor": "accounts", "expect": "Done" },
+    { "why": "The plant cannot mark it Done.", "action": "done", "from": "Plant Done", "actor": "plant", "expect": "REFUSED" },
+    { "why": "Accounts may reject what is in their queue.", "action": "reject", "from": "Pending", "actor": "accounts", "expect": "Rejected" },
+    { "why": "And withdraw it from the plant.", "action": "reject", "from": "With Plant", "actor": "accounts", "expect": "Rejected" },
+    { "why": "And reject after the plant's answer.", "action": "reject", "from": "Plant Done", "actor": "accounts", "expect": "Rejected" },
+    { "why": "But not before the manager: that is the manager's to reject.", "action": "reject", "from": "Pending Manager", "actor": "accounts", "expect": "REFUSED" },
+    { "why": "The plant does not reject; it says why in its remarks.", "action": "reject", "from": "With Plant", "actor": "plant", "expect": "REFUSED" }
   ]
 }

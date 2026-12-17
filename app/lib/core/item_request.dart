@@ -7,22 +7,36 @@
 // 'Pending' with the accountant. shared/fixtures/item_request_flow.json pins
 // the stage names and when the accountant may answer; the dashboard's copy is
 // client/src/api/itemRequests.ts.
+//
+// Share to Plant (17 Dec 2026, the user): accounts share an approved request
+// to the plant ('With Plant'); Manna Treads' production manager fills in the
+// BOM, roll weight, size and remarks and shares it back ('Plant Done'); then
+// accounts create the item in SAP and answer Done with its code and
+// description - only then does the rep order it. Done on the dashboard.
 
 const String kItemRequestWithManager = 'Pending Manager';
 const String kItemRequestWithAccountant = 'Pending';
+const String kItemRequestWithPlant = 'With Plant';
+const String kItemRequestBackFromPlant = 'Plant Done';
 
 /// What a request's stage is called, to the rep and to the manager.
 /// Anything not known reads as still with the manager: it offers nobody an
 /// answer, which is the safe way for an unknown status to fall.
 String itemRequestLabel(String status) => switch (status) {
       kItemRequestWithAccountant => 'With accountant',
+      kItemRequestWithPlant => 'With plant',
+      kItemRequestBackFromPlant => 'Back from plant',
       'Done' => 'Done',
       'Rejected' => 'Rejected',
       _ => 'With manager',
     };
 
-/// Whether the accountant may answer it: only once the manager has approved.
-bool accountantAnswers(String status) => status == kItemRequestWithAccountant;
+/// Whether accounts have a step to take: share it to the plant once the
+/// manager has approved, and create the item once the plant shared it back.
+bool accountantAnswers(String status) => status == kItemRequestWithAccountant || status == kItemRequestBackFromPlant;
+
+/// Whether the plant has a step to take: fill in its data and share it back.
+bool plantAnswers(String status) => status == kItemRequestWithPlant;
 
 /// How many requests wait on this login: the dashboard's count beside Item
 /// Requests (17 Nov 2026). The accounts staff: approved, not yet answered. A
@@ -33,6 +47,10 @@ bool accountantAnswers(String status) => status == kItemRequestWithAccountant;
 int itemRequestsWaitingOn(String? role, Iterable<ItemRequest> rows) {
   if (role == 'accounts_staff') {
     return rows.where((r) => accountantAnswers(r.status)).length;
+  }
+  // The plant (17 Dec 2026). The phone has none; kept so the copies agree.
+  if (role == 'production_manager') {
+    return rows.where((r) => plantAnswers(r.status)).length;
   }
   if (role == 'sales_manager' || role == 'general_manager') {
     // By label: the dashboard reads a status it does not know as still with
@@ -107,6 +125,8 @@ class ItemRequest {
   final String reply;
   final String salesPerson;
   final String managerNote;
+  /// The SAP item's description, with the code on Done (17 Dec 2026).
+  final String itemDescription;
   /// The server's word that this user may approve it now (item_request.py).
   final bool canApprove;
 
@@ -126,6 +146,7 @@ class ItemRequest {
     required this.reply,
     this.salesPerson = '',
     this.managerNote = '',
+    this.itemDescription = '',
     this.canApprove = false,
   });
 
@@ -145,6 +166,7 @@ class ItemRequest {
         reply: _s(m['reply']),
         salesPerson: _s(m['sales_person']),
         managerNote: _s(m['manager_note']),
+        itemDescription: _s(m['item_description']),
         canApprove: _s(m['can_approve']) == '1' || m['can_approve'] == true,
       );
 

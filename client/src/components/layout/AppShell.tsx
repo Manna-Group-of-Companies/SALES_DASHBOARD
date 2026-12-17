@@ -8,7 +8,7 @@
  * around" needs.
  */
 
-import { itemRequestsWaitingOn, listItemRequests } from '@/api/itemRequests';
+import { isItemRequestPlant, itemRequestsWaitingOn, listItemRequests } from '@/api/itemRequests';
 import { useEffect, useState } from 'react';
 import { NavLink, Outlet, useLocation } from 'react-router-dom';
 import type { Role } from '@/domain/types';
@@ -166,7 +166,7 @@ export function AppShell() {
   const [waitingRequests, setWaitingRequests] = useState(0);
   const role = user?.role;
   const readsRequests =
-    role === 'accounts_staff' || role === 'sales_manager' || role === 'general_manager';
+    role === 'accounts_staff' || role === 'sales_manager' || role === 'general_manager' || isItemRequestPlant(user);
   useEffect(() => {
     if (!readsRequests) return;
     let live = true;
@@ -231,6 +231,10 @@ export function AppShell() {
     { to: '/production', label: 'Production Queue', icon: 'factory', roles: ['production_manager'], group: 'Production' },
     // Every order of a chosen day, with an Excel sheet (12 Dec 2026).
     { to: '/orders-by-date', label: 'Orders by Date', icon: 'calendar', roles: ['production_manager'], group: 'Production' },
+    // The plant's part of an item request: Share to Plant (17 Dec 2026).
+    ...(isItemRequestPlant(user)
+      ? [{ to: '/item-requests', label: 'Item Requests', icon: 'inbox', roles: ['production_manager'], count: waitingRequests, urgent: waitingRequests > 0, group: 'Production' } as NavItem]
+      : []),
     // The floor's display (Plant Screen, 3 Dec 2026) was hidden on 12 Dec 2026
     // at the user's request; /plant now opens the Production Queue.
     // Dispatch Planning was here. Parked on 24 September 2026 on instruction —

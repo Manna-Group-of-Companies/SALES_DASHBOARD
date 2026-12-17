@@ -4,19 +4,30 @@
  * with its code, or rejects - the accounts staff, from 12 Nov 2026 (the
  * accountant before; the accountant no longer has this page). HR sees the
  * same list, read-only.
+ *
+ * Share to Plant (17 Dec 2026, the user): accounts share an approved request
+ * to the plant; the production manager fills in the BOM, roll weight, size
+ * and remarks here and shares it back; accounts then create the item in SAP
+ * and answer Done with its code and description, and can print the request.
  */
 import { useEffect, useMemo, useState } from 'react';
 import {
+  BACK_FROM_PLANT,
   WITH_ACCOUNTANT,
   WITH_MANAGER,
+  WITH_PLANT,
   accountantAnswers,
+  answerItemRequestForPlant,
   approveItemRequest,
   decideItemRequest,
   itemRequestLabel,
   listItemRequests,
+  plantAnswerProblem,
+  shareItemRequestToPlant,
   type ItemRequest,
   type ItemRequestStatus,
 } from '@/api/itemRequests';
+import { printItemRequest } from './itemRequestPrint';
 import { Alert, Badge, Button, Card, Empty, Icon, Input, Modal, Select, Skeleton, Tabs, Textarea } from '@/components/ui';
 import { RefreshButton } from '@/components/common/RefreshButton';
 import { useAppSelector } from '@/store/hooks';
@@ -43,7 +54,9 @@ export function ItemRequestsPage() {
   // Accounts staff answer (12 Nov 2026; the accountant until then) - the only ones manna_item_request lets.
   const answersRequests = role === 'accounts_staff';
   const isManager = role === 'sales_manager' || role === 'general_manager';
-  const [show, setShow] = useState<Show>(isManager ? WITH_MANAGER : WITH_ACCOUNTANT);
+  // The plant (17 Dec 2026): sees only what accounts shared to it.
+  const isPlant = role === 'production_manager';
+  const [show, setShow] = useState<Show>(isManager ? WITH_MANAGER : isPlant ? WITH_PLANT : WITH_ACCOUNTANT);
   const [rep, setRep] = useState('');
   const [open, setOpen] = useState<ItemRequest | null>(null);
   const canAnswer = (r: ItemRequest) => answersRequests && accountantAnswers(r.status);
@@ -72,7 +85,9 @@ export function ItemRequestsPage() {
         <div className="grow">
           <div className="page-head__title">Item Requests</div>
           <div className="tiny dim">
-            New products the reps asked for: the manager approves, then accounts make it in SAP
+            {isPlant
+              ? 'New products shared by accounts: fill in the BOM and share it back'
+              : 'New products the reps asked for: the manager approves, the plant fills in its data, then accounts make it in SAP'}
           </div>
         </div>
         <RefreshButton onClick={() => setTick((t) => t + 1)} loading={loading} />
@@ -88,6 +103,8 @@ export function ItemRequestsPage() {
             tabs={[
               { id: WITH_MANAGER, label: 'With manager', count: count(WITH_MANAGER) },
               { id: WITH_ACCOUNTANT, label: 'With accountant', count: count(WITH_ACCOUNTANT) },
+              { id: WITH_PLANT, label: 'With plant', count: count(WITH_PLANT) },
+              { id: BACK_FROM_PLANT, label: 'Back from plant', count: count(BACK_FROM_PLANT) },
               { id: 'Done', label: 'Done', count: count('Done') },
               { id: 'Rejected', label: 'Rejected', count: count('Rejected') },
               { id: 'all', label: 'All', count: byRep.length },
@@ -110,7 +127,7 @@ export function ItemRequestsPage() {
             <Skeleton height={120} />
           </div>
         ) : shown.length === 0 ? (
-          <Empty title={show === WITH_MANAGER || show === WITH_ACCOUNTANT ? 'Nothing waiting' : 'No requests'} />
+          <Empty title={show === 'Done' || show === 'Rejected' || show === 'all' ? 'No requests' : 'Nothing waiting'} />
         ) : (
           <div className="scroll-x">
             <table className="table">
@@ -141,6 +158,7 @@ export function ItemRequestsPage() {
                         <>
                           <Badge tone="ok">Done</Badge>
                           <div className="tiny mono">{r.itemCode}</div>
+                          {r.itemDescription && <div className="tiny dim">{r.itemDescription}</div>}
                         </>
                       ) : r.status === 'Rejected' ? (
                         <Badge tone="danger">Rejected</Badge>
@@ -151,10 +169,18 @@ export function ItemRequestsPage() {
                     <td className="right">
                       <Button
                         size="sm"
-                        variant={canAnswer(r) || r.canApprove ? 'primary' : 'default'}
+                        variant={canAnswer(r) || r.canApprove || r.canPlant ? 'primary' : 'default'}
                         onClick={() => setOpen(r)}
                       >
-                        {canAnswer(r) ? 'Answer' : r.canApprove ? 'Approve' : 'View'}
+                        {canAnswer(r)
+                          ? r.status === WITH_ACCOUNTANT
+                            ? 'Share to Plant'
+                            : 'Create item'
+                          : r.canApprove
+                            ? 'Approve'
+                            : r.canPlant
+                              ? 'Fill in'
+                              : 'View'}
                       </Button>
                     </td>
                   </tr>
@@ -168,6 +194,15 @@ export function ItemRequestsPage() {
       {open &&
         (open.canApprove ? (
           <ApproveModal
+            r={open}
+            onClose={() => setOpen(null)}
+            onDone={() => {
+              setOpen(null);
+              setTick((t) => t + 1);
+            }}
+          />
+        ) : open.canPlant ? (
+          <PlantModal
             r={open}
             onClose={() => setOpen(null)}
             onDone={() => {
@@ -190,6 +225,59 @@ export function ItemRequestsPage() {
   );
 }
 
+const line = (k: string, v: string) =>
+  v ? (
+    <div className="ir-line">
+      <span className="dim">{k}</span>
+      <span>{v}</span>
+    </div>
+  ) : null;
+
+/** What was asked for: the same lines in every modal. */
+function RequestLines({ r }: { r: ItemRequest }) {
+  return (
+    <>
+      {line('Rep', r.salesPerson)}
+      {line('Date', day(r.requestedOn))}
+      {line('Customer', r.customerName)}
+      {line('Product', `${r.productLine} · ${r.itemType}`)}
+      {line('Pattern', r.pattern)}
+      {line('Size', r.size)}
+      {line('Quantity', r.quantity > 0 ? qty(r) : '')}
+      {line('Note', r.note)}
+      {r.photo && (
+        <a href={r.photo} target="_blank" rel="noreferrer" className="ir-photo">
+          <Icon name="file" size={14} /> Photo
+        </a>
+      )}
+      {line("Manager's note", r.managerNote)}
+    </>
+  );
+}
+
+/** What the plant filled in, once it has been shared to it. */
+function PlantLines({ r }: { r: ItemRequest }) {
+  if (!r.plantSharedOn) return null;
+  return (
+    <div className="ir-plant">
+      <div className="tiny dim">Plant</div>
+      {line('Shared on', day(r.plantSharedOn))}
+      {line('Note to plant', r.plantNote)}
+      {r.plantOn ? (
+        <>
+          {line('BOM', r.plantBom)}
+          {line('Roll weight', r.plantRollWeight > 0 ? `${r.plantRollWeight} kg` : '')}
+          {line('Size', r.plantSize)}
+          {line('Remarks', r.plantRemarks)}
+          {line('Answered', `${day(r.plantOn)}${r.plantBy ? ` · ${r.plantBy}` : ''}`)}
+        </>
+      ) : (
+        <div className="tiny dim">Waiting for the plant to share it back.</div>
+      )}
+    </div>
+  );
+}
+
 function AnswerModal({
   r,
   readOnly,
@@ -202,17 +290,19 @@ function AnswerModal({
   onDone: () => void;
 }) {
   const [code, setCode] = useState(r.itemCode);
+  const [desc, setDesc] = useState(r.itemDescription);
   const [reply, setReply] = useState(r.reply);
+  const [plantNote, setPlantNote] = useState('');
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
+  // Approved and not yet shared: the next step is the plant's (17 Dec 2026).
+  const toShare = r.status === WITH_ACCOUNTANT;
 
-  async function save(status: 'Done' | 'Rejected') {
-    if (status === 'Done' && !code.trim()) return setErr('Enter the item code created in SAP.');
-    if (status === 'Rejected' && !reply.trim()) return setErr('Say why it is rejected.');
+  async function run(work: () => Promise<void>) {
     setBusy(true);
     setErr(null);
     try {
-      await decideItemRequest(r.name, status, code.trim(), reply.trim());
+      await work();
       onDone();
     } catch (e: unknown) {
       setErr(e instanceof Error && e.message ? e.message : 'Could not save.');
@@ -221,54 +311,135 @@ function AnswerModal({
     }
   }
 
-  const line = (k: string, v: string) =>
-    v ? (
-      <div className="ir-line">
-        <span className="dim">{k}</span>
-        <span>{v}</span>
-      </div>
-    ) : null;
+  function save(status: 'Done' | 'Rejected') {
+    if (status === 'Done' && !code.trim()) return setErr('Enter the item code created in SAP.');
+    if (status === 'Done' && !desc.trim()) return setErr('Enter the item description as it is in SAP.');
+    if (status === 'Rejected' && !reply.trim()) return setErr('Say why it is rejected.');
+    void run(() => decideItemRequest(r.name, status, code.trim(), reply.trim(), desc.trim()));
+  }
+
+  const printable = r.status === 'Done' || r.status === BACK_FROM_PLANT;
 
   return (
     <Modal onClose={onClose} title="Item request">
       <div className="ir-detail">
-        {line('Rep', r.salesPerson)}
-        {line('Date', day(r.requestedOn))}
-        {line('Customer', r.customerName)}
-        {line('Product', `${r.productLine} · ${r.itemType}`)}
-        {line('Pattern', r.pattern)}
-        {line('Size', r.size)}
-        {line('Quantity', r.quantity > 0 ? qty(r) : '')}
-        {line('Note', r.note)}
-        {r.photo && (
-          <a href={r.photo} target="_blank" rel="noreferrer" className="ir-photo">
-            <Icon name="file" size={14} /> Photo
-          </a>
-        )}
-        {line("Manager's note", r.managerNote)}
+        <RequestLines r={r} />
+        <PlantLines r={r} />
         {readOnly && line('Status', itemRequestLabel(r.status))}
         {readOnly && line('Item code', r.itemCode)}
+        {readOnly && line('Description', r.itemDescription)}
         {readOnly && line('Reply', r.reply)}
       </div>
-      {!readOnly && (
+      {err && <Alert tone="danger">{err}</Alert>}
+      {!readOnly && toShare && (
         <>
-          {err && <Alert tone="danger">{err}</Alert>}
-          <label className="tiny dim">Item code created in SAP</label>
-          <Input value={code} onChange={(e) => setCode(e.target.value)} placeholder="e.g. PMD00101002" disabled={busy} />
+          <label className="tiny dim">Note to the plant (optional)</label>
+          <Textarea value={plantNote} onChange={(e) => setPlantNote(e.target.value)} rows={2} disabled={busy} />
           <label className="tiny dim" style={{ marginTop: 10, display: 'block' }}>
-            Reply to the rep
+            Reply to the rep (needed to reject)
           </label>
           <Textarea value={reply} onChange={(e) => setReply(e.target.value)} rows={2} disabled={busy} />
           <div className="ir-actions">
             <Button onClick={() => save('Rejected')} disabled={busy}>
               Reject
             </Button>
-            <Button variant="primary" onClick={() => save('Done')} loading={busy}>
-              Done
+            <Button
+              variant="primary"
+              onClick={() => void run(() => shareItemRequestToPlant(r.name, plantNote.trim()))}
+              loading={busy}
+            >
+              Share to Plant
             </Button>
           </div>
         </>
       )}
+      {!readOnly && !toShare && (
+        <>
+          <label className="tiny dim">Item code created in SAP</label>
+          <Input value={code} onChange={(e) => setCode(e.target.value)} placeholder="e.g. PMD00101002" disabled={busy} />
+          <label className="tiny dim" style={{ marginTop: 10, display: 'block' }}>
+            Item description (as in SAP)
+          </label>
+          <Input value={desc} onChange={(e) => setDesc(e.target.value)} disabled={busy} />
+          <label className="tiny dim" style={{ marginTop: 10, display: 'block' }}>
+            Reply to the rep
+          </label>
+          <Textarea value={reply} onChange={(e) => setReply(e.target.value)} rows={2} disabled={busy} />
+          <div className="ir-actions">
+            {printable && (
+              <Button onClick={() => printItemRequest(r)} disabled={busy}>
+                Print
+              </Button>
+            )}
+            <Button onClick={() => save('Rejected')} disabled={busy}>
+              Reject
+            </Button>
+            <Button variant="primary" onClick={() => save('Done')} loading={busy}>
+              Done → rep
+            </Button>
+          </div>
+        </>
+      )}
+      {readOnly && printable && (
+        <div className="ir-actions">
+          <Button onClick={() => printItemRequest(r)}>Print</Button>
+        </div>
+      )}
+    </Modal>
+  );
+}
+
+/** The plant's answer (17 Dec 2026): its data, shared back to accounts. */
+function PlantModal({ r, onClose, onDone }: { r: ItemRequest; onClose: () => void; onDone: () => void }) {
+  const [bom, setBom] = useState(r.plantBom);
+  const [weight, setWeight] = useState(r.plantRollWeight > 0 ? String(r.plantRollWeight) : '');
+  const [size, setSize] = useState(r.plantSize || r.size);
+  const [remarks, setRemarks] = useState(r.plantRemarks);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+
+  async function save() {
+    const a = { bom, rollWeight: Number(weight) || 0, size, remarks };
+    const problem = plantAnswerProblem(a);
+    if (problem) return setErr(problem);
+    setBusy(true);
+    setErr(null);
+    try {
+      await answerItemRequestForPlant(r.name, a);
+      onDone();
+    } catch (e: unknown) {
+      setErr(e instanceof Error && e.message ? e.message : 'Could not save.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Modal onClose={onClose} title="Item request for the plant">
+      <div className="ir-detail">
+        <RequestLines r={r} />
+        {line('From accounts', r.plantNote)}
+      </div>
+      {err && <Alert tone="danger">{err}</Alert>}
+      <label className="tiny dim">BOM</label>
+      <Input value={bom} onChange={(e) => setBom(e.target.value)} disabled={busy} />
+      <label className="tiny dim" style={{ marginTop: 10, display: 'block' }}>
+        Roll weight (kg)
+      </label>
+      <Input type="number" min={0} step="0.01" value={weight} onChange={(e) => setWeight(e.target.value)} disabled={busy} />
+      <label className="tiny dim" style={{ marginTop: 10, display: 'block' }}>
+        Size
+      </label>
+      <Input value={size} onChange={(e) => setSize(e.target.value)} disabled={busy} />
+      <label className="tiny dim" style={{ marginTop: 10, display: 'block' }}>
+        Remarks
+      </label>
+      <Textarea value={remarks} onChange={(e) => setRemarks(e.target.value)} rows={2} disabled={busy} />
+      <div className="ir-actions">
+        <Button variant="primary" onClick={save} loading={busy}>
+          Share back to accounts
+        </Button>
+      </div>
     </Modal>
   );
 }
@@ -292,14 +463,6 @@ function ApproveModal({ r, onClose, onDone }: { r: ItemRequest; onClose: () => v
       setBusy(false);
     }
   }
-
-  const line = (k: string, v: string) =>
-    v ? (
-      <div className="ir-line">
-        <span className="dim">{k}</span>
-        <span>{v}</span>
-      </div>
-    ) : null;
 
   return (
     <Modal onClose={onClose} title="Approve item request">

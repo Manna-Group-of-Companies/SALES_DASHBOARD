@@ -17,6 +17,7 @@ void main() {
         final status = '${c['status']}';
         expect(itemRequestLabel(status), c['label']);
         expect(accountantAnswers(status), c['accountant_answers']);
+        expect(plantAnswers(status), c['plant_answers']);
       });
     }
   });
@@ -31,5 +32,24 @@ void main() {
     expect(ItemRequest.fromJson({'status': 'Pending Manager', 'can_approve': 1}).canApprove, isTrue);
     expect(ItemRequest.fromJson({'status': 'Pending Manager', 'can_approve': 0}).canApprove, isFalse);
     expect(ItemRequest.fromJson({'status': 'Pending Manager'}).canApprove, isFalse);
+  });
+
+  test('Done carries the SAP item description to the rep (17 Dec 2026)', () {
+    final r = ItemRequest.fromJson({'status': 'Done', 'item_code': 'HMB001370', 'item_description': 'HOT MANNA BLUE 64X20'});
+    expect(r.label, 'Done');
+    expect(r.itemDescription, 'HOT MANNA BLUE 64X20');
+    expect(ItemRequest.fromJson({'status': 'Done'}).itemDescription, '');
+  });
+
+  test('the plant stages are named, and counted for accounts and the plant', () {
+    final rows = [
+      ItemRequest.fromJson({'status': 'Pending'}),
+      ItemRequest.fromJson({'status': 'With Plant'}),
+      ItemRequest.fromJson({'status': 'Plant Done'}),
+    ];
+    expect(rows[1].label, 'With plant');
+    expect(rows[2].label, 'Back from plant');
+    expect(itemRequestsWaitingOn('accounts_staff', rows), 2);
+    expect(itemRequestsWaitingOn('production_manager', rows), 1);
   });
 }

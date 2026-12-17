@@ -7,13 +7,21 @@
  */
 import { describe, expect, it } from 'vitest';
 import fixture from '../../../../shared/fixtures/item_request_flow.json';
-import { accountantAnswers, itemRequestLabel, itemRequestsWaitingOn } from '../../api/itemRequests';
+import {
+  accountantAnswers,
+  isItemRequestPlant,
+  itemRequestLabel,
+  itemRequestsWaitingOn,
+  plantAnswerProblem,
+  plantAnswers,
+} from '../../api/itemRequests';
 
 interface FlowCase {
   why: string;
   status: string;
   label: string;
   accountant_answers: boolean;
+  plant_answers: boolean;
 }
 
 describe('item request stages (shared fixture)', () => {
@@ -21,6 +29,7 @@ describe('item request stages (shared fixture)', () => {
     it(c.why, () => {
       expect(itemRequestLabel(c.status)).toBe(c.label);
       expect(accountantAnswers(c.status)).toBe(c.accountant_answers);
+      expect(plantAnswers(c.status)).toBe(c.plant_answers);
     });
   }
 });
@@ -32,10 +41,16 @@ describe('the Item Requests count: what waits on this login (17 Nov 2026)', () =
     { status: 'Pending' as const, canApprove: false },
     { status: 'Pending' as const, canApprove: false },
     { status: 'Done' as const, canApprove: false },
+    { status: 'With Plant' as const, canApprove: false },
+    { status: 'Plant Done' as const, canApprove: false },
   ];
 
-  it('the accountant is shown what a manager has approved and he has not answered', () => {
-    expect(itemRequestsWaitingOn('accounts_staff', rows)).toBe(2);
+  it('accounts are shown what to share to the plant and what the plant shared back', () => {
+    expect(itemRequestsWaitingOn('accounts_staff', rows)).toBe(3);
+  });
+
+  it('the plant is shown what is with it (17 Dec 2026)', () => {
+    expect(itemRequestsWaitingOn('production_manager', rows)).toBe(1);
   });
 
   it('a manager is shown only what is waiting for their own approval', () => {
@@ -46,5 +61,23 @@ describe('the Item Requests count: what waits on this login (17 Nov 2026)', () =
   it('HR only reads the list, so nothing waits on them', () => {
     expect(itemRequestsWaitingOn('hr', rows)).toBe(0);
     expect(itemRequestsWaitingOn(undefined, rows)).toBe(0);
+  });
+});
+
+describe('Share to Plant (17 Dec 2026)', () => {
+  it("the plant is Manna Treads' production manager, not every production login", () => {
+    expect(isItemRequestPlant({ role: 'production_manager', productionUnit: 'Manna Treads' })).toBe(true);
+    expect(isItemRequestPlant({ role: 'production_manager', productionUnit: 'Manna Tyre Retreads' })).toBe(false);
+    expect(isItemRequestPlant({ role: 'production_manager', productionUnit: 'Manna Tyres UAE' })).toBe(false);
+    expect(isItemRequestPlant({ role: 'accounts_staff', productionUnit: 'Manna Treads' })).toBe(false);
+    expect(isItemRequestPlant(null)).toBe(false);
+  });
+
+  it('the plant shares back a BOM, or a remark saying why there is none - as the server refuses', () => {
+    const none = { bom: '', rollWeight: 0, size: '', remarks: '' };
+    expect(plantAnswerProblem(none)).not.toBeNull();
+    expect(plantAnswerProblem({ ...none, bom: 'BOM-HMB-0042' })).toBeNull();
+    expect(plantAnswerProblem({ ...none, remarks: 'Cannot be made on the current moulds' })).toBeNull();
+    expect(plantAnswerProblem({ ...none, bom: 'X', rollWeight: -1 })).not.toBeNull();
   });
 });
