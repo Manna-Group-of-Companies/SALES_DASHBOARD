@@ -495,7 +495,8 @@ function PlantModal({ r, onClose, onDone }: { r: ItemRequest; onClose: () => voi
             ))}
           </Select>
         ))}
-        {field('HSN *', <Input value={a.hsn} onChange={(e) => set('hsn', e.target.value)} placeholder="40.08.2940" disabled={busy} />)}
+        {/* No placeholder: a grey "40.08.2940" read as already filled in (17 Dec 2026). */}
+        {field('HSN *', <Input value={a.hsn} onChange={(e) => set('hsn', e.target.value)} disabled={busy} />)}
         {field('Tax rate (%) *', (
           <Input type="number" min={0} max={100} value={a.taxRate} onChange={(e) => set('taxRate', e.target.value)} disabled={busy} />
         ))}
