@@ -2,8 +2,8 @@
 
 The script runs inside Frappe's safe_exec and cannot be imported, so this
 runs the text between its '# ---- rule' and '# ---- end rule ----' markers -
-next_status, which every share_plant, plant_reply and decide is decided by -
-on every transition in shared/fixtures/item_request_flow.json.
+next_status, plant_answer_problem and done_problem - on every transition and
+form case in shared/fixtures/item_request_flow.json.
 
     python app/server/test_item_request.py
 """
@@ -46,6 +46,19 @@ class ItemRequestRule(unittest.TestCase):
         for c in FX["cases"]:
             with self.subTest(c["status"]):
                 self.assertEqual(bool(RULE["next_status"]("plant_reply", c["status"], "plant")), c["plant_answers"])
+
+    def test_the_plant_form(self):
+        for c in FX["plant_answer"]:
+            with self.subTest(c["why"]):
+                got = RULE["plant_answer_problem"](c["item_description"], c["uom"], c["hsn"], c["tax_rate"],
+                                                   c["weight_std"], c["companies"])
+                self.assertEqual(got == "", c["ok"], got)
+
+    def test_the_accounts_form(self):
+        for c in FX["done_answer"]:
+            with self.subTest(c["why"]):
+                got = RULE["done_problem"](c["item_code"], c["item_description"], c["brochure_updated"])
+                self.assertEqual(got == "", c["ok"], got)
 
 
 if __name__ == "__main__":

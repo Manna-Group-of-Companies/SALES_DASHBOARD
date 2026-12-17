@@ -10,7 +10,7 @@
  * and remarks here and shares it back; accounts then create the item in SAP
  * and answer Done with its code and description, and can print the request.
  */
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import {
   BACK_FROM_PLANT,
   WITH_ACCOUNTANT,
@@ -18,14 +18,18 @@ import {
   WITH_PLANT,
   accountantAnswers,
   answerItemRequestForPlant,
+  PLANT_COMPANIES,
+  PLANT_UOMS,
   approveItemRequest,
   decideItemRequest,
+  doneProblem,
   itemRequestLabel,
   listItemRequests,
   plantAnswerProblem,
   shareItemRequestToPlant,
   type ItemRequest,
   type ItemRequestStatus,
+  type PlantAnswer,
 } from '@/api/itemRequests';
 import { printItemRequest } from './itemRequestPrint';
 import { Alert, Badge, Button, Card, Empty, Icon, Input, Modal, Select, Skeleton, Tabs, Textarea } from '@/components/ui';
@@ -86,7 +90,7 @@ export function ItemRequestsPage() {
           <div className="page-head__title">Item Requests</div>
           <div className="tiny dim">
             {isPlant
-              ? 'New products shared by accounts: fill in the BOM and share it back'
+              ? 'New products shared by accounts: fill in the item details and share them back'
               : 'New products the reps asked for: the manager approves, the plant fills in its data, then accounts make it in SAP'}
           </div>
         </div>
@@ -255,21 +259,26 @@ function RequestLines({ r }: { r: ItemRequest }) {
   );
 }
 
-/** What the plant filled in, once it has been shared to it. */
+/** Section 1 of the form, as the plant filled it in, once it has been shared to it. */
 function PlantLines({ r }: { r: ItemRequest }) {
   if (!r.plantSharedOn) return null;
   return (
     <div className="ir-plant">
-      <div className="tiny dim">Plant</div>
+      <div className="tiny dim">Plant - item request details</div>
       {line('Shared on', day(r.plantSharedOn))}
       {line('Note to plant', r.plantNote)}
       {r.plantOn ? (
         <>
-          {line('BOM', r.plantBom)}
-          {line('Roll weight', r.plantRollWeight > 0 ? `${r.plantRollWeight} kg` : '')}
-          {line('Size', r.plantSize)}
+          {line('Description', r.plantItemDescription)}
+          {line('UoM', r.plantUom)}
+          {line('HSN', r.plantHsn)}
+          {line('Tax rate', `${r.plantTaxRate}%`)}
+          {line('Weight & packing std', r.plantWeightStd > 0 ? String(r.plantWeightStd) : '')}
+          {line('Width', r.plantWidth)}
+          {line('Base thickness', r.plantBaseThickness)}
+          {line('Create in', r.plantCompanies)}
           {line('Remarks', r.plantRemarks)}
-          {line('Answered', `${day(r.plantOn)}${r.plantBy ? ` · ${r.plantBy}` : ''}`)}
+          {line('Answered', `${day(r.plantOn)}${r.plantByName ? ` · ${r.plantByName}` : ''}`)}
         </>
       ) : (
         <div className="tiny dim">Waiting for the plant to share it back.</div>
@@ -277,6 +286,13 @@ function PlantLines({ r }: { r: ItemRequest }) {
     </div>
   );
 }
+
+const field = (label: string, input: ReactNode) => (
+  <div className="ir-field">
+    <label className="tiny dim">{label}</label>
+    {input}
+  </div>
+);
 
 function AnswerModal({
   r,
@@ -290,7 +306,11 @@ function AnswerModal({
   onDone: () => void;
 }) {
   const [code, setCode] = useState(r.itemCode);
-  const [desc, setDesc] = useState(r.itemDescription);
+  // The plant's description is the starting point for SAP's (17 Dec 2026).
+  const [desc, setDesc] = useState(r.itemDescription || r.plantItemDescription);
+  const [brochure, setBrochure] = useState(r.brochureUpdated);
+  const [brochureRef, setBrochureRef] = useState(r.brochureRef);
+  const [remarks, setRemarks] = useState(r.systemRemarks);
   const [reply, setReply] = useState(r.reply);
   const [plantNote, setPlantNote] = useState('');
   const [busy, setBusy] = useState(false);
@@ -312,10 +332,13 @@ function AnswerModal({
   }
 
   function save(status: 'Done' | 'Rejected') {
-    if (status === 'Done' && !code.trim()) return setErr('Enter the item code created in SAP.');
-    if (status === 'Done' && !desc.trim()) return setErr('Enter the item description as it is in SAP.');
+    const done = { itemCode: code, itemDescription: desc, brochureUpdated: brochure, brochureRef, systemRemarks: remarks };
+    if (status === 'Done') {
+      const problem = doneProblem(done);
+      if (problem) return setErr(problem);
+    }
     if (status === 'Rejected' && !reply.trim()) return setErr('Say why it is rejected.');
-    void run(() => decideItemRequest(r.name, status, code.trim(), reply.trim(), desc.trim()));
+    void run(() => decideItemRequest(r.name, status, code.trim(), reply.trim(), status === 'Done' ? done : undefined));
   }
 
   const printable = r.status === 'Done' || r.status === BACK_FROM_PLANT;
@@ -328,17 +351,20 @@ function AnswerModal({
         {readOnly && line('Status', itemRequestLabel(r.status))}
         {readOnly && line('Item code', r.itemCode)}
         {readOnly && line('Description', r.itemDescription)}
+        {readOnly && line('Brochure updated', r.brochureUpdated)}
+        {readOnly && line('Brochure ref.', r.brochureRef)}
+        {readOnly && line('Remarks', r.systemRemarks)}
         {readOnly && line('Reply', r.reply)}
       </div>
       {err && <Alert tone="danger">{err}</Alert>}
       {!readOnly && toShare && (
         <>
-          <label className="tiny dim">Note to the plant (optional)</label>
-          <Textarea value={plantNote} onChange={(e) => setPlantNote(e.target.value)} rows={2} disabled={busy} />
-          <label className="tiny dim" style={{ marginTop: 10, display: 'block' }}>
-            Reply to the rep (needed to reject)
-          </label>
-          <Textarea value={reply} onChange={(e) => setReply(e.target.value)} rows={2} disabled={busy} />
+          {field('Note to the plant (optional)', (
+            <Textarea value={plantNote} onChange={(e) => setPlantNote(e.target.value)} rows={2} disabled={busy} />
+          ))}
+          {field('Reply to the rep (needed to reject)', (
+            <Textarea value={reply} onChange={(e) => setReply(e.target.value)} rows={2} disabled={busy} />
+          ))}
           <div className="ir-actions">
             <Button onClick={() => save('Rejected')} disabled={busy}>
               Reject
@@ -355,16 +381,31 @@ function AnswerModal({
       )}
       {!readOnly && !toShare && (
         <>
-          <label className="tiny dim">Item code created in SAP</label>
-          <Input value={code} onChange={(e) => setCode(e.target.value)} placeholder="e.g. PMD00101002" disabled={busy} />
-          <label className="tiny dim" style={{ marginTop: 10, display: 'block' }}>
-            Item description (as in SAP)
-          </label>
-          <Input value={desc} onChange={(e) => setDesc(e.target.value)} disabled={busy} />
-          <label className="tiny dim" style={{ marginTop: 10, display: 'block' }}>
-            Reply to the rep
-          </label>
-          <Textarea value={reply} onChange={(e) => setReply(e.target.value)} rows={2} disabled={busy} />
+          <div className="tiny dim ir-section">3. Brochure inclusion &amp; item code creation</div>
+          <div className="ir-grid">
+            {field('Brochure updated?', (
+              <Select value={brochure} onChange={(e) => setBrochure(e.target.value)} disabled={busy}>
+                <option value="">—</option>
+                <option value="Yes">Yes</option>
+                <option value="No">No</option>
+              </Select>
+            ))}
+            {field('Brochure reference / page no.', (
+              <Input value={brochureRef} onChange={(e) => setBrochureRef(e.target.value)} disabled={busy} />
+            ))}
+            {field('Item code created in SAP', (
+              <Input value={code} onChange={(e) => setCode(e.target.value)} placeholder="e.g. HMB003160" disabled={busy} />
+            ))}
+          </div>
+          {field('Item description (as in SAP)', (
+            <Input value={desc} onChange={(e) => setDesc(e.target.value)} disabled={busy} />
+          ))}
+          {field('System entry / remarks', (
+            <Textarea value={remarks} onChange={(e) => setRemarks(e.target.value)} rows={2} disabled={busy} />
+          ))}
+          {field('Reply to the rep', (
+            <Textarea value={reply} onChange={(e) => setReply(e.target.value)} rows={2} disabled={busy} />
+          ))}
           <div className="ir-actions">
             {printable && (
               <Button onClick={() => printItemRequest(r)} disabled={busy}>
@@ -389,17 +430,27 @@ function AnswerModal({
   );
 }
 
-/** The plant's answer (17 Dec 2026): its data, shared back to accounts. */
+/**
+ * The plant's answer (17 Dec 2026): section 1 of the New Item Addition
+ * Request Form - E Brochure, shared back to accounts.
+ */
 function PlantModal({ r, onClose, onDone }: { r: ItemRequest; onClose: () => void; onDone: () => void }) {
-  const [bom, setBom] = useState(r.plantBom);
-  const [weight, setWeight] = useState(r.plantRollWeight > 0 ? String(r.plantRollWeight) : '');
-  const [size, setSize] = useState(r.plantSize || r.size);
-  const [remarks, setRemarks] = useState(r.plantRemarks);
+  const [a, setA] = useState<PlantAnswer>({
+    itemDescription: r.plantItemDescription,
+    uom: r.plantUom || (r.unit === 'Kg' ? 'Kgs' : PLANT_UOMS.includes(r.unit) ? r.unit : ''),
+    hsn: r.plantHsn,
+    taxRate: r.plantOn ? String(r.plantTaxRate) : '',
+    weightStd: r.plantWeightStd > 0 ? String(r.plantWeightStd) : '',
+    width: r.plantWidth,
+    baseThickness: r.plantBaseThickness,
+    companies: r.plantCompanies ? r.plantCompanies.split(',').map((c) => c.trim()).filter(Boolean) : [],
+    remarks: r.plantRemarks,
+  });
+  const set = <K extends keyof PlantAnswer>(k: K, v: PlantAnswer[K]) => setA((p) => ({ ...p, [k]: v }));
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
 
   async function save() {
-    const a = { bom, rollWeight: Number(weight) || 0, size, remarks };
     const problem = plantAnswerProblem(a);
     if (problem) return setErr(problem);
     setBusy(true);
@@ -415,26 +466,63 @@ function PlantModal({ r, onClose, onDone }: { r: ItemRequest; onClose: () => voi
   }
 
   return (
-    <Modal onClose={onClose} title="Item request for the plant">
+    <Modal onClose={onClose} title="New item addition request - plant">
       <div className="ir-detail">
         <RequestLines r={r} />
+        {line('Approved by', r.approvedByName)}
         {line('From accounts', r.plantNote)}
       </div>
       {err && <Alert tone="danger">{err}</Alert>}
-      <label className="tiny dim">BOM</label>
-      <Input value={bom} onChange={(e) => setBom(e.target.value)} disabled={busy} />
-      <label className="tiny dim" style={{ marginTop: 10, display: 'block' }}>
-        Roll weight (kg)
-      </label>
-      <Input type="number" min={0} step="0.01" value={weight} onChange={(e) => setWeight(e.target.value)} disabled={busy} />
-      <label className="tiny dim" style={{ marginTop: 10, display: 'block' }}>
-        Size
-      </label>
-      <Input value={size} onChange={(e) => setSize(e.target.value)} disabled={busy} />
-      <label className="tiny dim" style={{ marginTop: 10, display: 'block' }}>
-        Remarks
-      </label>
-      <Textarea value={remarks} onChange={(e) => setRemarks(e.target.value)} rows={2} disabled={busy} />
+      <div className="tiny dim ir-section">1. Item request details</div>
+      {field('Item description', (
+        <Input
+          value={a.itemDescription}
+          onChange={(e) => set('itemDescription', e.target.value)}
+          placeholder="e.g. HOT MANNA BLUE 38 44 16 (PLATINUM)"
+          disabled={busy}
+        />
+      ))}
+      <div className="ir-grid">
+        {field('Unit of measurement', (
+          <Select value={a.uom} onChange={(e) => set('uom', e.target.value)} disabled={busy}>
+            <option value="">—</option>
+            {PLANT_UOMS.map((u) => (
+              <option key={u} value={u}>
+                {u}
+              </option>
+            ))}
+          </Select>
+        ))}
+        {field('HSN', <Input value={a.hsn} onChange={(e) => set('hsn', e.target.value)} placeholder="40.08.2940" disabled={busy} />)}
+        {field('Tax rate (%)', (
+          <Input type="number" min={0} max={100} value={a.taxRate} onChange={(e) => set('taxRate', e.target.value)} disabled={busy} />
+        ))}
+        {field('Weight & packing std', (
+          <Input type="number" min={0} step="0.01" value={a.weightStd} onChange={(e) => set('weightStd', e.target.value)} disabled={busy} />
+        ))}
+        {field('Width', <Input value={a.width} onChange={(e) => set('width', e.target.value)} disabled={busy} />)}
+        {field('Base thickness', (
+          <Input value={a.baseThickness} onChange={(e) => set('baseThickness', e.target.value)} disabled={busy} />
+        ))}
+      </div>
+      {field('Item to be created in', (
+        <div className="ir-checks">
+          {PLANT_COMPANIES.map((c) => (
+            <label key={c}>
+              <input
+                type="checkbox"
+                checked={a.companies.includes(c)}
+                disabled={busy}
+                onChange={(e) =>
+                  set('companies', e.target.checked ? [...a.companies, c] : a.companies.filter((x) => x !== c))
+                }
+              />{' '}
+              {c}
+            </label>
+          ))}
+        </div>
+      ))}
+      {field('Remarks', <Textarea value={a.remarks} onChange={(e) => set('remarks', e.target.value)} rows={2} disabled={busy} />)}
       <div className="ir-actions">
         <Button variant="primary" onClick={save} loading={busy}>
           Share back to accounts

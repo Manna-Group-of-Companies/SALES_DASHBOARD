@@ -25,29 +25,44 @@ const done: ItemRequest = {
   approvedBy: 'manager@example.com',
   decidedBy: 'accounts@example.com',
   canApprove: false,
-  itemDescription: 'HOT MANNA BLUE 64X20',
+  itemDescription: 'HOT MANNA BLUE 38 44 16 (PLATINUM)',
   plantNote: 'Please check',
   plantSharedOn: '2026-12-17 12:00:00',
-  plantBom: 'BOM-HMB-0042',
-  plantRollWeight: 12.5,
-  plantSize: '64 x 20',
+  plantItemDescription: 'HOT MANNA BLUE 38 44 16 (PLATINUM)',
+  plantUom: 'Kgs',
+  plantHsn: '40.08.2940',
+  plantTaxRate: 18,
+  plantWeightStd: 30,
+  plantWidth: '',
+  plantBaseThickness: '16',
+  plantCompanies: 'Hi-Tech Pretreads, Manna Treads',
   plantRemarks: '',
+  brochureUpdated: 'Yes',
+  brochureRef: 'Page 12',
+  systemRemarks: 'Created in both',
+  approvedByName: 'KB PAREETH',
+  plantByName: 'Ajith',
+  decidedByName: 'Nikhil Sabu',
   plantBy: 'plant@example.com',
   plantOn: '2026-12-18 09:30:00',
   canPlant: false,
 };
 
-describe('item request printout', () => {
+describe('item request printout: the New Item Addition Request Form - E Brochure', () => {
   const html = itemRequestPrintHtml(done, new Date(2026, 11, 18));
 
-  it('is one A4 page', () => {
+  it('is one A4 page with the form\'s title and three sections', () => {
     expect(html).toContain('@page { size: A4;');
+    expect(html).toContain('NEW ITEM ADDITION REQUEST FORM - E BROCHURE');
+    expect(html).toContain('1. ITEM REQUEST DETAILS');
+    expect(html).toContain('2. APPROVAL WORKFLOW');
+    expect(html).toContain('3. BROCHURE INCLUSION &amp; ITEM CODE CREATION');
   });
 
-  it('carries the request, the plant data and the created item', () => {
-    for (const s of ['IREQ-01200', 'HMB001370', 'HOT MANNA BLUE 64X20', 'BOM-HMB-0042', '12.5 kg', '64 x 20', 'Anoop', '20 Rolls'])
+  it("carries the plant's details, the approval and accounts' answer", () => {
+    for (const s of ['HOT MANNA BLUE 38 44 16 (PLATINUM)', '40.08.2940', '>18<', '>30<', '>16<', 'Hi-Tech Pretreads, Manna Treads',
+      'Anoop', '17 Dec 2026', 'KB PAREETH / 17 Dec 2026', 'HMB001370', 'Nikhil Sabu', '18 Dec 2026', 'Page 12', 'Created in both'])
       expect(html).toContain(s);
-    expect(html).toContain('18 Dec 2026 09:30');
     expect(html).toContain('Printed 18 Dec 2026');
   });
 
@@ -56,9 +71,10 @@ describe('item request printout', () => {
     expect(html).toContain('A &lt;b&gt;Tyres&lt;/b&gt; &amp; Co');
   });
 
-  it('leaves out what is empty', () => {
-    expect(html).not.toContain('<th>Remarks</th>');
-    expect(html).not.toContain('<th>Pattern</th>');
+  it('leaves section 3 blank until the item is Done', () => {
+    const back = itemRequestPrintHtml({ ...done, status: 'Plant Done', itemCode: '', decidedByName: '', brochureUpdated: '' });
+    expect(back).not.toContain('Nikhil Sabu');
+    expect(back).toContain('HOT MANNA BLUE 38 44 16 (PLATINUM)');
   });
 
   it('reads dates with and without the time', () => {

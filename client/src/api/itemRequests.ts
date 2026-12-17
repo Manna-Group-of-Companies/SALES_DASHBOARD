@@ -10,10 +10,12 @@
  * app/lib/core/item_request.dart.
  *
  * Share to Plant (17 Dec 2026, the user): accounts share an approved request
- * to the plant ('With Plant'); the production manager fills in the BOM, roll
- * weight, size and remarks and shares it back ('Plant Done'); then accounts
- * create the item in SAP and answer Done with its code and description, which
- * is when the rep may order it. The server's next_status decides every step.
+ * to the plant ('With Plant'); Manna Treads' production manager fills in
+ * section 1 of the New Item Addition Request Form - E Brochure and shares it
+ * back ('Plant Done'); accounts create the item in SAP, fill section 3 and
+ * answer Done, which is when the rep may order it. The server's next_status
+ * decides every step; plantAnswerProblem and doneProblem are its
+ * plant_answer_problem and done_problem, pinned by the same fixture.
  */
 import { callMethod } from './client';
 
@@ -114,13 +116,26 @@ export interface ItemRequest {
   /** Accounts' note to the plant, and when they shared it. */
   plantNote: string;
   plantSharedOn: string;
-  /** What the plant filled in, and when. */
-  plantBom: string;
-  plantRollWeight: number;
-  plantSize: string;
+  /** Section 1 of the form, as the plant filled it in, and when. */
+  plantItemDescription: string;
+  plantUom: string;
+  plantHsn: string;
+  plantTaxRate: number;
+  plantWeightStd: number;
+  plantWidth: string;
+  plantBaseThickness: string;
+  plantCompanies: string;
   plantRemarks: string;
   plantBy: string;
   plantOn: string;
+  /** Section 3: accounts' answer beside the code. */
+  brochureUpdated: string;
+  brochureRef: string;
+  systemRemarks: string;
+  /** Full names for the form (the server resolves them). */
+  approvedByName: string;
+  plantByName: string;
+  decidedByName: string;
   /** The server's word that this login may answer for the plant now. */
   canPlant: boolean;
 }
@@ -154,10 +169,21 @@ function toItemRequest(m: Record<string, unknown>): ItemRequest {
     itemDescription: s(m.item_description),
     plantNote: s(m.plant_note),
     plantSharedOn: s(m.plant_shared_on),
-    plantBom: s(m.plant_bom),
-    plantRollWeight: Number(m.plant_roll_weight) || 0,
-    plantSize: s(m.plant_size),
+    plantItemDescription: s(m.plant_item_description),
+    plantUom: s(m.plant_uom),
+    plantHsn: s(m.plant_hsn),
+    plantTaxRate: Number(m.plant_tax_rate) || 0,
+    plantWeightStd: Number(m.plant_weight_std) || 0,
+    plantWidth: s(m.plant_width),
+    plantBaseThickness: s(m.plant_base_thickness),
+    plantCompanies: s(m.plant_companies),
     plantRemarks: s(m.plant_remarks),
+    brochureUpdated: s(m.brochure_updated),
+    brochureRef: s(m.brochure_ref),
+    systemRemarks: s(m.system_remarks),
+    approvedByName: s(m.approved_by_name) || s(m.approved_by),
+    plantByName: s(m.plant_by_name) || s(m.plant_by),
+    decidedByName: s(m.decided_by_name) || s(m.decided_by),
     plantBy: s(m.plant_by),
     plantOn: s(m.plant_on),
     canPlant: s(m.can_plant) === '1' || m.can_plant === true,
@@ -184,30 +210,71 @@ export async function shareItemRequestToPlant(name: string, note: string): Promi
   await callMethod('/api/method/manna_item_request', { action: 'share_plant', name, note });
 }
 
+/** The units and companies section 1 offers - the server's own lists. */
+export const PLANT_UOMS = ['Kgs', 'Rolls', 'Nos', 'Litre'];
+export const PLANT_COMPANIES = ['Manna Treads', 'Hi-Tech Pretreads'];
+
+/** Section 1 of the New Item Addition Request Form, as the plant fills it in. */
 export interface PlantAnswer {
-  bom: string;
-  rollWeight: number;
-  size: string;
+  itemDescription: string;
+  uom: string;
+  hsn: string;
+  taxRate: string;
+  weightStd: string;
+  width: string;
+  baseThickness: string;
+  companies: string[];
   remarks: string;
 }
 
-/** Why the plant's answer cannot be shared back yet, or null - the server's own test. */
-export function plantAnswerProblem(a: PlantAnswer): string | null {
-  if (!a.bom.trim() && !a.remarks.trim()) return 'Enter the BOM, or say in the remarks why there is none.';
-  if (a.rollWeight < 0) return 'The roll weight cannot be negative.';
+/** Why the plant's form cannot be shared back yet, or null - the server's plant_answer_problem. */
+export function plantAnswerProblem(a: Pick<PlantAnswer, 'itemDescription' | 'uom' | 'hsn' | 'taxRate' | 'weightStd' | 'companies'>): string | null {
+  if (!a.itemDescription.trim()) return 'Enter the item description.';
+  if (!PLANT_UOMS.includes(a.uom)) return 'Choose the unit of measurement.';
+  if (!a.hsn.trim()) return 'Enter the HSN code.';
+  const tax = a.taxRate.trim() === '' ? NaN : Number(a.taxRate);
+  if (!Number.isFinite(tax)) return 'Enter the tax rate.';
+  if (tax < 0 || tax > 100) return 'The tax rate is a percentage, 0 to 100.';
+  const w = a.weightStd.trim() === '' ? 0 : Number(a.weightStd);
+  if (!(w > 0)) return 'Enter the weight & packing standard.';
+  if (a.companies.length === 0 || a.companies.some((c) => !PLANT_COMPANIES.includes(c))) {
+    return 'Choose the company the item is to be created in.';
+  }
   return null;
 }
 
-/** The plant fills in its data and shares it back to accounts. */
+/** The plant fills in section 1 and shares it back to accounts. */
 export async function answerItemRequestForPlant(name: string, a: PlantAnswer): Promise<void> {
   await callMethod('/api/method/manna_item_request', {
     action: 'plant_reply',
     name,
-    bom: a.bom.trim(),
-    roll_weight: a.rollWeight,
-    size: a.size.trim(),
+    item_description: a.itemDescription.trim(),
+    uom: a.uom,
+    hsn: a.hsn.trim(),
+    tax_rate: a.taxRate.trim(),
+    weight_std: a.weightStd.trim(),
+    width: a.width.trim(),
+    base_thickness: a.baseThickness.trim(),
+    companies: a.companies.join(','),
     remarks: a.remarks.trim(),
   });
+}
+
+/** Section 3, accounts' answer once the item is in SAP. */
+export interface DoneAnswer {
+  itemCode: string;
+  itemDescription: string;
+  brochureUpdated: string;
+  brochureRef: string;
+  systemRemarks: string;
+}
+
+/** Why accounts cannot answer Done yet, or null - the server's done_problem. */
+export function doneProblem(a: Pick<DoneAnswer, 'itemCode' | 'itemDescription' | 'brochureUpdated'>): string | null {
+  if (!a.itemCode.trim()) return 'Enter the item code created in SAP.';
+  if (!a.itemDescription.trim()) return 'Enter the item description as it is in SAP.';
+  if (a.brochureUpdated !== 'Yes' && a.brochureUpdated !== 'No') return 'Say whether the brochure is updated.';
+  return null;
 }
 
 export async function decideItemRequest(
@@ -215,14 +282,17 @@ export async function decideItemRequest(
   status: 'Done' | 'Rejected',
   itemCode: string,
   reply: string,
-  itemDescription = '',
+  done?: DoneAnswer,
 ): Promise<void> {
   await callMethod('/api/method/manna_item_request', {
     action: 'decide',
     name,
     status,
-    item_code: itemCode,
-    item_description: itemDescription,
+    item_code: done ? done.itemCode.trim() : itemCode,
+    item_description: done?.itemDescription.trim() ?? '',
+    brochure_updated: done?.brochureUpdated ?? '',
+    brochure_ref: done?.brochureRef.trim() ?? '',
+    system_remarks: done?.systemRemarks.trim() ?? '',
     reply,
   });
 }

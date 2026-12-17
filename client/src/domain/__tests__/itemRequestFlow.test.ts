@@ -9,6 +9,7 @@ import { describe, expect, it } from 'vitest';
 import fixture from '../../../../shared/fixtures/item_request_flow.json';
 import {
   accountantAnswers,
+  doneProblem,
   isItemRequestPlant,
   itemRequestLabel,
   itemRequestsWaitingOn,
@@ -73,11 +74,41 @@ describe('Share to Plant (17 Dec 2026)', () => {
     expect(isItemRequestPlant(null)).toBe(false);
   });
 
-  it('the plant shares back a BOM, or a remark saying why there is none - as the server refuses', () => {
-    const none = { bom: '', rollWeight: 0, size: '', remarks: '' };
-    expect(plantAnswerProblem(none)).not.toBeNull();
-    expect(plantAnswerProblem({ ...none, bom: 'BOM-HMB-0042' })).toBeNull();
-    expect(plantAnswerProblem({ ...none, remarks: 'Cannot be made on the current moulds' })).toBeNull();
-    expect(plantAnswerProblem({ ...none, bom: 'X', rollWeight: -1 })).not.toBeNull();
-  });
+  interface PlantCase {
+    why: string;
+    item_description: string;
+    uom: string;
+    hsn: string;
+    tax_rate: string;
+    weight_std: string;
+    companies: string[];
+    ok: boolean;
+  }
+  for (const c of (fixture as unknown as { plant_answer: PlantCase[] }).plant_answer) {
+    it(`plant form: ${c.why}`, () => {
+      const got = plantAnswerProblem({
+        itemDescription: c.item_description,
+        uom: c.uom,
+        hsn: c.hsn,
+        taxRate: c.tax_rate,
+        weightStd: c.weight_std,
+        companies: c.companies,
+      });
+      expect(got === null).toBe(c.ok);
+    });
+  }
+
+  interface DoneCase {
+    why: string;
+    item_code: string;
+    item_description: string;
+    brochure_updated: string;
+    ok: boolean;
+  }
+  for (const c of (fixture as unknown as { done_answer: DoneCase[] }).done_answer) {
+    it(`accounts' form: ${c.why}`, () => {
+      const got = doneProblem({ itemCode: c.item_code, itemDescription: c.item_description, brochureUpdated: c.brochure_updated });
+      expect(got === null).toBe(c.ok);
+    });
+  }
 });

@@ -79,19 +79,18 @@ try:
             title = "Item request to create"
             text = "%s, for %s%s" % (what, rep_name, (" - approved by %s" % approver) if approver else "")
         elif status == "With Plant":
-            # The plant never sees the customer (26 Sep 2026); the rep's name is fine.
             screen = "plant"
             # Manna Treads' plant only, as manna_item_request's is_plant; no demo login.
             users += [u for u in frappe.get_all("User", filters={
                 "custom_is_production_manager": 1, "custom_production_company": "Manna Treads", "enabled": 1},
                 pluck="name") if not u.startswith("demo.")]
             title = "Item request for the plant"
-            text = "%s, for %s - fill in the BOM and share it back" % (what, rep_name)
+            text = "%s, for %s - fill in the item form and share it back" % (what, rep_name)
         elif status == "Plant Done":
             screen = "accounts"
             users += frappe.get_all("User", filters={"custom_is_accounts_staff": 1, "enabled": 1}, pluck="name")
             title = "Plant shared back: %s" % doc.name
-            text = "%s - BOM %s. Create the item in SAP" % (what, doc.get("plant_bom") or "-")
+            text = "%s - create the item in SAP" % (doc.get("plant_item_description") or what)
         elif status == "Done":
             users.append(rep_user)
             title = "Item created: %s" % (doc.get("item_code") or "")

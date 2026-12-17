@@ -1,33 +1,406 @@
 {
-  "about": "Item requests go to the rep's manager first, then accounts (12 Nov 2026, the user), then the plant and back (17 Dec 2026, the user: Share to Plant). A rep's new request is 'Pending Manager': the rep's team manager, or the GM for a rep with no team, approves it on to accounts ('Pending') or rejects it with a reason. Accounts share an approved request to the plant ('With Plant'); the production manager fills in the BOM, roll weight, size and remarks and shares it back ('Plant Done'); only then do accounts create the item in SAP and answer Done with its code and description, which is when the rep may order it. Accounts may reject at any stage after the manager. 'With accountant' and accountant_answers mean accounts (User.custom_is_accounts_staff); plant_answers means the production manager (User.custom_is_production_manager). Who may do what is decided by the manna_item_request Server Script (app/server/item_request.py, its next_status pinned by `transitions` through app/server/test_item_request.py), which hands each row can_approve and can_plant flags; `cases` pin what both apps call each stage and when they offer accounts or the plant an answer. An unknown or empty status reads as still with the manager - the safe direction, because it offers nobody an answer. Implemented in app/lib/core/item_request.dart and client/src/api/itemRequests.ts.",
+  "about": "Item requests go to the rep's manager first, then accounts (12 Nov 2026, the user), then the plant and back (17 Dec 2026, the user: Share to Plant). A rep's new request is 'Pending Manager': the rep's team manager, or the GM for a rep with no team, approves it on to accounts ('Pending') or rejects it with a reason. Accounts share an approved request to the plant ('With Plant'); Manna Treads' production manager fills in section 1 of the New Item Addition Request Form - E Brochure (item description, UoM, HSN, tax rate, weight & packing standard, width, base thickness, companies) and shares it back ('Plant Done'); only then do accounts create the item in SAP and answer Done with section 3 (item code, description, brochure updated, brochure reference, remarks), which is when the rep may order it. `plant_answer` and `done_answer` pin what each form needs, in the server (plant_answer_problem, done_problem) and on the dashboard (plantAnswerProblem, doneProblem). Accounts may reject at any stage after the manager. 'With accountant' and accountant_answers mean accounts (User.custom_is_accounts_staff); plant_answers means the production manager (User.custom_is_production_manager). Who may do what is decided by the manna_item_request Server Script (app/server/item_request.py, its next_status pinned by `transitions` through app/server/test_item_request.py), which hands each row can_approve and can_plant flags; `cases` pin what both apps call each stage and when they offer accounts or the plant an answer. An unknown or empty status reads as still with the manager - the safe direction, because it offers nobody an answer. Implemented in app/lib/core/item_request.dart and client/src/api/itemRequests.ts.",
   "cases": [
-    { "why": "A new request waits for the rep's manager; accounts cannot answer it yet.", "status": "Pending Manager", "label": "With manager", "accountant_answers": false, "plant_answers": false },
-    { "why": "Approved by the manager: now accounts', to share to the plant.", "status": "Pending", "label": "With accountant", "accountant_answers": true, "plant_answers": false },
-    { "why": "Shared to the plant: the plant fills in its data; accounts wait.", "status": "With Plant", "label": "With plant", "accountant_answers": false, "plant_answers": true },
-    { "why": "The plant shared it back: accounts create the item in SAP.", "status": "Plant Done", "label": "Back from plant", "accountant_answers": true, "plant_answers": false },
-    { "why": "Accounts made the item in SAP; the rep may order it.", "status": "Done", "label": "Done", "accountant_answers": false, "plant_answers": false },
-    { "why": "Rejected, by the manager or by accounts; the reply says why.", "status": "Rejected", "label": "Rejected", "accountant_answers": false, "plant_answers": false },
-    { "why": "An unknown status is treated as still with the manager, so nobody is offered an answer.", "status": "", "label": "With manager", "accountant_answers": false, "plant_answers": false },
-    { "why": "So is a status this version does not know.", "status": "Something New", "label": "With manager", "accountant_answers": false, "plant_answers": false }
+    {
+      "why": "A new request waits for the rep's manager; accounts cannot answer it yet.",
+      "status": "Pending Manager",
+      "label": "With manager",
+      "accountant_answers": false,
+      "plant_answers": false
+    },
+    {
+      "why": "Approved by the manager: now accounts', to share to the plant.",
+      "status": "Pending",
+      "label": "With accountant",
+      "accountant_answers": true,
+      "plant_answers": false
+    },
+    {
+      "why": "Shared to the plant: the plant fills in its data; accounts wait.",
+      "status": "With Plant",
+      "label": "With plant",
+      "accountant_answers": false,
+      "plant_answers": true
+    },
+    {
+      "why": "The plant shared it back: accounts create the item in SAP.",
+      "status": "Plant Done",
+      "label": "Back from plant",
+      "accountant_answers": true,
+      "plant_answers": false
+    },
+    {
+      "why": "Accounts made the item in SAP; the rep may order it.",
+      "status": "Done",
+      "label": "Done",
+      "accountant_answers": false,
+      "plant_answers": false
+    },
+    {
+      "why": "Rejected, by the manager or by accounts; the reply says why.",
+      "status": "Rejected",
+      "label": "Rejected",
+      "accountant_answers": false,
+      "plant_answers": false
+    },
+    {
+      "why": "An unknown status is treated as still with the manager, so nobody is offered an answer.",
+      "status": "",
+      "label": "With manager",
+      "accountant_answers": false,
+      "plant_answers": false
+    },
+    {
+      "why": "So is a status this version does not know.",
+      "status": "Something New",
+      "label": "With manager",
+      "accountant_answers": false,
+      "plant_answers": false
+    }
   ],
   "transitions": [
-    { "why": "Accounts share an approved request to the plant.", "action": "share_plant", "from": "Pending", "actor": "accounts", "expect": "With Plant" },
-    { "why": "Not before the manager has approved it.", "action": "share_plant", "from": "Pending Manager", "actor": "accounts", "expect": "REFUSED" },
-    { "why": "The plant cannot share a request to itself.", "action": "share_plant", "from": "Pending", "actor": "plant", "expect": "REFUSED" },
-    { "why": "Not twice.", "action": "share_plant", "from": "With Plant", "actor": "accounts", "expect": "REFUSED" },
-    { "why": "The plant shares it back.", "action": "plant_reply", "from": "With Plant", "actor": "plant", "expect": "Plant Done" },
-    { "why": "Accounts cannot answer for the plant.", "action": "plant_reply", "from": "With Plant", "actor": "accounts", "expect": "REFUSED" },
-    { "why": "The plant answers only what was shared to it.", "action": "plant_reply", "from": "Pending", "actor": "plant", "expect": "REFUSED" },
-    { "why": "Accounts create the item once the plant has shared it back.", "action": "done", "from": "Plant Done", "actor": "accounts", "expect": "Done" },
-    { "why": "Not straight from accounts' queue: the plant comes first.", "action": "done", "from": "Pending", "actor": "accounts", "expect": "REFUSED" },
-    { "why": "Not while the plant has it.", "action": "done", "from": "With Plant", "actor": "accounts", "expect": "REFUSED" },
-    { "why": "Not before the manager has approved it.", "action": "done", "from": "Pending Manager", "actor": "accounts", "expect": "REFUSED" },
-    { "why": "Done again corrects the code or the description.", "action": "done", "from": "Done", "actor": "accounts", "expect": "Done" },
-    { "why": "The plant cannot mark it Done.", "action": "done", "from": "Plant Done", "actor": "plant", "expect": "REFUSED" },
-    { "why": "Accounts may reject what is in their queue.", "action": "reject", "from": "Pending", "actor": "accounts", "expect": "Rejected" },
-    { "why": "And withdraw it from the plant.", "action": "reject", "from": "With Plant", "actor": "accounts", "expect": "Rejected" },
-    { "why": "And reject after the plant's answer.", "action": "reject", "from": "Plant Done", "actor": "accounts", "expect": "Rejected" },
-    { "why": "But not before the manager: that is the manager's to reject.", "action": "reject", "from": "Pending Manager", "actor": "accounts", "expect": "REFUSED" },
-    { "why": "The plant does not reject; it says why in its remarks.", "action": "reject", "from": "With Plant", "actor": "plant", "expect": "REFUSED" }
+    {
+      "why": "Accounts share an approved request to the plant.",
+      "action": "share_plant",
+      "from": "Pending",
+      "actor": "accounts",
+      "expect": "With Plant"
+    },
+    {
+      "why": "Not before the manager has approved it.",
+      "action": "share_plant",
+      "from": "Pending Manager",
+      "actor": "accounts",
+      "expect": "REFUSED"
+    },
+    {
+      "why": "The plant cannot share a request to itself.",
+      "action": "share_plant",
+      "from": "Pending",
+      "actor": "plant",
+      "expect": "REFUSED"
+    },
+    {
+      "why": "Not twice.",
+      "action": "share_plant",
+      "from": "With Plant",
+      "actor": "accounts",
+      "expect": "REFUSED"
+    },
+    {
+      "why": "The plant shares it back.",
+      "action": "plant_reply",
+      "from": "With Plant",
+      "actor": "plant",
+      "expect": "Plant Done"
+    },
+    {
+      "why": "Accounts cannot answer for the plant.",
+      "action": "plant_reply",
+      "from": "With Plant",
+      "actor": "accounts",
+      "expect": "REFUSED"
+    },
+    {
+      "why": "The plant answers only what was shared to it.",
+      "action": "plant_reply",
+      "from": "Pending",
+      "actor": "plant",
+      "expect": "REFUSED"
+    },
+    {
+      "why": "Accounts create the item once the plant has shared it back.",
+      "action": "done",
+      "from": "Plant Done",
+      "actor": "accounts",
+      "expect": "Done"
+    },
+    {
+      "why": "Not straight from accounts' queue: the plant comes first.",
+      "action": "done",
+      "from": "Pending",
+      "actor": "accounts",
+      "expect": "REFUSED"
+    },
+    {
+      "why": "Not while the plant has it.",
+      "action": "done",
+      "from": "With Plant",
+      "actor": "accounts",
+      "expect": "REFUSED"
+    },
+    {
+      "why": "Not before the manager has approved it.",
+      "action": "done",
+      "from": "Pending Manager",
+      "actor": "accounts",
+      "expect": "REFUSED"
+    },
+    {
+      "why": "Done again corrects the code or the description.",
+      "action": "done",
+      "from": "Done",
+      "actor": "accounts",
+      "expect": "Done"
+    },
+    {
+      "why": "The plant cannot mark it Done.",
+      "action": "done",
+      "from": "Plant Done",
+      "actor": "plant",
+      "expect": "REFUSED"
+    },
+    {
+      "why": "Accounts may reject what is in their queue.",
+      "action": "reject",
+      "from": "Pending",
+      "actor": "accounts",
+      "expect": "Rejected"
+    },
+    {
+      "why": "And withdraw it from the plant.",
+      "action": "reject",
+      "from": "With Plant",
+      "actor": "accounts",
+      "expect": "Rejected"
+    },
+    {
+      "why": "And reject after the plant's answer.",
+      "action": "reject",
+      "from": "Plant Done",
+      "actor": "accounts",
+      "expect": "Rejected"
+    },
+    {
+      "why": "But not before the manager: that is the manager's to reject.",
+      "action": "reject",
+      "from": "Pending Manager",
+      "actor": "accounts",
+      "expect": "REFUSED"
+    },
+    {
+      "why": "The plant does not reject; it says why in its remarks.",
+      "action": "reject",
+      "from": "With Plant",
+      "actor": "plant",
+      "expect": "REFUSED"
+    }
+  ],
+  "plant_answer": [
+    {
+      "why": "The user's example form: Hot Manna Blue 38 44 16 for Rollex.",
+      "item_description": "HOT MANNA BLUE 38 44 16 (PLATINUM)",
+      "uom": "Kgs",
+      "hsn": "40.08.2940",
+      "tax_rate": "18",
+      "weight_std": "30",
+      "companies": [
+        "Hi-Tech Pretreads",
+        "Manna Treads"
+      ],
+      "ok": true
+    },
+    {
+      "why": "One company is enough.",
+      "item_description": "HOT MANNA BLUE 38 44 16 (PLATINUM)",
+      "uom": "Kgs",
+      "hsn": "40.08.2940",
+      "tax_rate": "18",
+      "weight_std": "30",
+      "companies": [
+        "Manna Treads"
+      ],
+      "ok": true
+    },
+    {
+      "why": "A tax rate of 0 is a rate.",
+      "item_description": "HOT MANNA BLUE 38 44 16 (PLATINUM)",
+      "uom": "Kgs",
+      "hsn": "40.08.2940",
+      "tax_rate": "0",
+      "weight_std": "30",
+      "companies": [
+        "Hi-Tech Pretreads",
+        "Manna Treads"
+      ],
+      "ok": true
+    },
+    {
+      "why": "The description is the item; it cannot be blank.",
+      "item_description": "  ",
+      "uom": "Kgs",
+      "hsn": "40.08.2940",
+      "tax_rate": "18",
+      "weight_std": "30",
+      "companies": [
+        "Hi-Tech Pretreads",
+        "Manna Treads"
+      ],
+      "ok": false
+    },
+    {
+      "why": "The unit must be one of the list.",
+      "item_description": "HOT MANNA BLUE 38 44 16 (PLATINUM)",
+      "uom": "Tonnes",
+      "hsn": "40.08.2940",
+      "tax_rate": "18",
+      "weight_std": "30",
+      "companies": [
+        "Hi-Tech Pretreads",
+        "Manna Treads"
+      ],
+      "ok": false
+    },
+    {
+      "why": "No unit.",
+      "item_description": "HOT MANNA BLUE 38 44 16 (PLATINUM)",
+      "uom": "",
+      "hsn": "40.08.2940",
+      "tax_rate": "18",
+      "weight_std": "30",
+      "companies": [
+        "Hi-Tech Pretreads",
+        "Manna Treads"
+      ],
+      "ok": false
+    },
+    {
+      "why": "The HSN code is needed for SAP.",
+      "item_description": "HOT MANNA BLUE 38 44 16 (PLATINUM)",
+      "uom": "Kgs",
+      "hsn": "",
+      "tax_rate": "18",
+      "weight_std": "30",
+      "companies": [
+        "Hi-Tech Pretreads",
+        "Manna Treads"
+      ],
+      "ok": false
+    },
+    {
+      "why": "No tax rate.",
+      "item_description": "HOT MANNA BLUE 38 44 16 (PLATINUM)",
+      "uom": "Kgs",
+      "hsn": "40.08.2940",
+      "tax_rate": "",
+      "weight_std": "30",
+      "companies": [
+        "Hi-Tech Pretreads",
+        "Manna Treads"
+      ],
+      "ok": false
+    },
+    {
+      "why": "A tax rate is a percentage.",
+      "item_description": "HOT MANNA BLUE 38 44 16 (PLATINUM)",
+      "uom": "Kgs",
+      "hsn": "40.08.2940",
+      "tax_rate": "118",
+      "weight_std": "30",
+      "companies": [
+        "Hi-Tech Pretreads",
+        "Manna Treads"
+      ],
+      "ok": false
+    },
+    {
+      "why": "Not a number.",
+      "item_description": "HOT MANNA BLUE 38 44 16 (PLATINUM)",
+      "uom": "Kgs",
+      "hsn": "40.08.2940",
+      "tax_rate": "eighteen",
+      "weight_std": "30",
+      "companies": [
+        "Hi-Tech Pretreads",
+        "Manna Treads"
+      ],
+      "ok": false
+    },
+    {
+      "why": "The weight & packing standard is needed.",
+      "item_description": "HOT MANNA BLUE 38 44 16 (PLATINUM)",
+      "uom": "Kgs",
+      "hsn": "40.08.2940",
+      "tax_rate": "18",
+      "weight_std": "",
+      "companies": [
+        "Hi-Tech Pretreads",
+        "Manna Treads"
+      ],
+      "ok": false
+    },
+    {
+      "why": "And must be more than nothing.",
+      "item_description": "HOT MANNA BLUE 38 44 16 (PLATINUM)",
+      "uom": "Kgs",
+      "hsn": "40.08.2940",
+      "tax_rate": "18",
+      "weight_std": "0",
+      "companies": [
+        "Hi-Tech Pretreads",
+        "Manna Treads"
+      ],
+      "ok": false
+    },
+    {
+      "why": "At least one company to create it in.",
+      "item_description": "HOT MANNA BLUE 38 44 16 (PLATINUM)",
+      "uom": "Kgs",
+      "hsn": "40.08.2940",
+      "tax_rate": "18",
+      "weight_std": "30",
+      "companies": [],
+      "ok": false
+    },
+    {
+      "why": "Only the companies the form offers.",
+      "item_description": "HOT MANNA BLUE 38 44 16 (PLATINUM)",
+      "uom": "Kgs",
+      "hsn": "40.08.2940",
+      "tax_rate": "18",
+      "weight_std": "30",
+      "companies": [
+        "Manna Treads",
+        "Suriya Rubber"
+      ],
+      "ok": false
+    }
+  ],
+  "done_answer": [
+    {
+      "why": "Code, description and the brochure answered.",
+      "item_code": "HMB003160",
+      "item_description": "HOT MANNA BLUE 38 44 16 (PLATINUM)",
+      "brochure_updated": "Yes",
+      "ok": true
+    },
+    {
+      "why": "The brochure may not be updated yet; saying so is an answer.",
+      "item_code": "HMB003160",
+      "item_description": "X",
+      "brochure_updated": "No",
+      "ok": true
+    },
+    {
+      "why": "No code.",
+      "item_code": "",
+      "item_description": "X",
+      "brochure_updated": "Yes",
+      "ok": false
+    },
+    {
+      "why": "No description.",
+      "item_code": "HMB003160",
+      "item_description": "",
+      "brochure_updated": "Yes",
+      "ok": false
+    },
+    {
+      "why": "The brochure question unanswered.",
+      "item_code": "HMB003160",
+      "item_description": "X",
+      "brochure_updated": "",
+      "ok": false
+    }
   ]
 }

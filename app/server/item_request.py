@@ -8,9 +8,11 @@
 #                   unit, note, photo (a file_url already uploaded)
 #     approve     : name, decision = Approve | Reject, note (needed to Reject)
 #     share_plant : name, note (optional, for the plant)
-#     plant_reply : name, bom, roll_weight, size, remarks (a BOM or a remark)
-#     decide      : name, status = Done | Rejected, item_code and
-#                   item_description (Done), reply (needed to Reject)
+#     plant_reply : name, item_description, uom, hsn, tax_rate, weight_std,
+#                   width, base_thickness, companies (comma-separated), remarks
+#     decide      : name, status = Done | Rejected; Done: item_code,
+#                   item_description, brochure_updated (Yes | No), brochure_ref,
+#                   system_remarks; reply (needed to Reject)
 #
 # Item requests (10 Nov 2026): a rep asks for a product that is not in the
 # catalogue; the accountant creates it in SAP and answers with its code, or
@@ -40,13 +42,17 @@
 # Share to Plant (17 Dec 2026, the user): an approved request is not made
 # straight away. Accounts share it to the plant ("With Plant"); the production
 # manager of Manna Treads (User.custom_is_production_manager, with
-# custom_production_company "Manna Treads") fills in what the plant will
-# make - BOM, roll weight, size, remarks - and shares it back ("Plant Done").
-# Only then do accounts create the item in SAP and answer Done with its code
-# and description, which is what the rep's app shows before an order is put
-# against it. The plant sees only the requests shared to it, never the
-# customer (production sees the rep, not the customer: 26 Sep 2026). The
-# stage rule is next_status below, pinned by the fixture's transitions.
+# custom_production_company "Manna Treads") fills in section 1 of the New Item
+# Addition Request Form - E Brochure (the user's form, 17 Dec 2026): item
+# description, UoM, HSN, tax rate, weight & packing standard, width, base
+# thickness and the companies it is to be created in - and shares it back
+# ("Plant Done"). Section 2 is the manager's approval, already on the request.
+# Accounts then create the item in SAP and fill section 3 - brochure updated,
+# its reference, the item code, system entry remarks - and answer Done, which
+# is what the rep's app shows before an order is put against it. The plant
+# sees only the requests shared to it; the form carries the customer. The
+# stage rule is next_status below, the two forms' checks plant_answer_problem
+# and done_problem, all pinned by the fixture.
 #
 # Done is the accounts staff's word that the item exists in SAP; it does not
 # create anything. Item codes reach ERPNext from SAP. ("With accountant", the
@@ -85,7 +91,9 @@ FIELDS = ["name", "status", "product_line", "item_type", "pattern", "size", "cus
           "approved_by", "approved_on", "manager_note", "item_code", "reply",
           "decided_by", "decided_on", "item_description",
           "plant_note", "plant_shared_by", "plant_shared_on",
-          "plant_bom", "plant_roll_weight", "plant_size", "plant_remarks", "plant_by", "plant_on"]
+          "plant_item_description", "plant_uom", "plant_hsn", "plant_tax_rate", "plant_weight_std",
+          "plant_width", "plant_base_thickness", "plant_companies", "plant_remarks", "plant_by", "plant_on",
+          "brochure_updated", "brochure_ref", "system_remarks"]
 # The new price-list names with the old quality in brackets (17 Nov 2026), and
 # the old names still, for requests queued on a phone before it was updated.
 # 14 Dec 2026, the user: Verdo split into Polygold and Diamond (Erdo (Diamond)
@@ -120,6 +128,45 @@ def next_status(action, status, actor):
     return ""
 
 
+def plant_answer_problem(desc, uom, hsn, tax, weight, companies):
+    """Why the plant's form (section 1) cannot be shared back yet, or ""."""
+    if not (desc or "").strip():
+        return "Enter the item description."
+    if uom not in ("Kgs", "Rolls", "Nos", "Litre"):
+        return "Choose the unit of measurement."
+    if not (hsn or "").strip():
+        return "Enter the HSN code."
+    try:
+        t = float(tax)
+    except Exception:
+        return "Enter the tax rate."
+    if t < 0 or t > 100:
+        return "The tax rate is a percentage, 0 to 100."
+    try:
+        w = float(weight)
+    except Exception:
+        w = 0
+    if w <= 0:
+        return "Enter the weight & packing standard."
+    if not companies:
+        return "Choose the company the item is to be created in."
+    for c in companies:
+        if c not in ("Manna Treads", "Hi-Tech Pretreads"):
+            return "Choose the company the item is to be created in."
+    return ""
+
+
+def done_problem(code, desc, brochure):
+    """Why accounts cannot answer Done yet (section 3), or ""."""
+    if not (code or "").strip():
+        return "Enter the item code created in SAP."
+    if not (desc or "").strip():
+        return "Enter the item description as it is in SAP."
+    if brochure not in ("Yes", "No"):
+        return "Say whether the brochure is updated."
+    return ""
+
+
 # ---- end rule ----
 
 
@@ -134,13 +181,11 @@ if action == "list":
     status = clean(frappe.form_dict.get("status"))
     if status:
         filters["status"] = status
-    plant_only = False
     if is_acct or is_hr or is_gm:
         pass
     elif is_plant:
         # The plant sees what was shared to it, and nothing else.
         filters["plant_shared_on"] = ["is", "set"]
-        plant_only = True
     elif managed:
         filters["team"] = managed
     elif me:
@@ -150,13 +195,17 @@ if action == "list":
     rows = frappe.get_all("Manna Item Request", filters=filters, fields=FIELDS,
                           order_by="creation desc", limit_page_length=500)
     names = {}
+    # Section 2 and 3 of the form carry people's names, not their logins.
+    people = {}
     for r in rows:
+        for k in ("approved_by", "plant_by", "decided_by"):
+            u = r.get(k) or ""
+            if u and u not in people:
+                people[u] = frappe.db.get_value("User", u, "full_name") or u
+            r[k + "_name"] = people.get(u, "") if u else ""
         if r.customer and r.customer not in names:
             names[r.customer] = frappe.db.get_value("Customer", r.customer, "customer_name") or r.customer
         r["customer_name"] = names.get(r.customer, "") if r.customer else ""
-        if plant_only:
-            r["customer"] = ""
-            r["customer_name"] = ""
         for k in ("requested_on", "approved_on", "decided_on", "plant_shared_on", "plant_on"):
             r[k] = str(r[k] or "")
         # Whether this user may approve it now - the same test the approve action makes.
@@ -263,18 +312,25 @@ elif action == "plant_reply":
     to = next_status("plant_reply", doc.status, "plant")
     if not to:
         frappe.throw("This request is not with the plant.")
-    bom = clean(frappe.form_dict.get("bom"))
-    remarks = clean(frappe.form_dict.get("remarks"))
-    if not (bom or remarks):
-        frappe.throw("Enter the BOM, or say in the remarks why there is none.")
-    weight = frappe.utils.flt(frappe.form_dict.get("roll_weight"))
-    if weight < 0:
-        frappe.throw("The roll weight cannot be negative.")
+    desc = clean(frappe.form_dict.get("item_description"))
+    uom = clean(frappe.form_dict.get("uom"))
+    hsn = clean(frappe.form_dict.get("hsn"))
+    tax = clean(frappe.form_dict.get("tax_rate"))
+    weight = clean(frappe.form_dict.get("weight_std"))
+    companies = [c.strip() for c in clean(frappe.form_dict.get("companies")).split(",") if c.strip()]
+    problem = plant_answer_problem(desc, uom, hsn, tax, weight, companies)
+    if problem:
+        frappe.throw(problem)
     doc.status = to
-    doc.plant_bom = bom
-    doc.plant_roll_weight = weight
-    doc.plant_size = clean(frappe.form_dict.get("size"))
-    doc.plant_remarks = remarks
+    doc.plant_item_description = desc
+    doc.plant_uom = uom
+    doc.plant_hsn = hsn
+    doc.plant_tax_rate = frappe.utils.flt(tax)
+    doc.plant_weight_std = frappe.utils.flt(weight)
+    doc.plant_width = clean(frappe.form_dict.get("width"))
+    doc.plant_base_thickness = clean(frappe.form_dict.get("base_thickness"))
+    doc.plant_companies = ", ".join(companies)
+    doc.plant_remarks = clean(frappe.form_dict.get("remarks"))
     doc.plant_by = user
     doc.plant_on = frappe.utils.now()
     doc.save(ignore_permissions=True)
@@ -302,15 +358,20 @@ elif action == "decide":
     code = clean(frappe.form_dict.get("item_code"))
     desc = clean(frappe.form_dict.get("item_description"))
     reply = clean(frappe.form_dict.get("reply"))
-    if status == "Done" and not code:
-        frappe.throw("Enter the item code created in SAP.")
-    if status == "Done" and not desc:
-        frappe.throw("Enter the item description as it is in SAP.")
+    brochure = clean(frappe.form_dict.get("brochure_updated"))
+    if status == "Done":
+        problem = done_problem(code, desc, brochure)
+        if problem:
+            frappe.throw(problem)
     if status == "Rejected" and not reply:
         frappe.throw("Say why it is rejected.")
     doc.status = to
     doc.item_code = code if status == "Done" else ""
     doc.item_description = desc if status == "Done" else ""
+    if status == "Done":
+        doc.brochure_updated = brochure
+        doc.brochure_ref = clean(frappe.form_dict.get("brochure_ref"))
+        doc.system_remarks = clean(frappe.form_dict.get("system_remarks"))
     doc.reply = reply
     doc.decided_by = user
     doc.decided_on = frappe.utils.now()

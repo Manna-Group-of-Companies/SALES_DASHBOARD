@@ -1,9 +1,10 @@
 /**
  * The printout of an item request (17 Dec 2026, the user: Nikhil must be able
- * to print what was created). One A4 page: what the rep asked for, who
- * approved it, what the plant filled in, and the item accounts created in
- * SAP, with places to sign. Opened in its own window so its A4 page rule
- * touches no other print on the dashboard.
+ * to print what was created). One A4 page laid out as the user's own New Item
+ * Addition Request Form - E Brochure: 1. item request details (the plant's),
+ * 2. approval workflow (the manager's approval), 3. brochure inclusion and
+ * item code creation (accounts'). Opened in its own window so its A4 page
+ * rule touches no other print on the dashboard.
  */
 import { itemRequestLabel, type ItemRequest } from '@/api/itemRequests';
 
@@ -22,80 +23,61 @@ const esc = (v: string) =>
 
 const num = (n: number) => String(Math.round(n * 100) / 100);
 
-function rows(pairs: [string, string][]): string {
-  const kept = pairs.filter(([, v]) => v.trim() !== '');
-  if (kept.length === 0) return '<p class="none">—</p>';
-  return `<table>${kept.map(([k, v]) => `<tr><th>${esc(k)}</th><td>${esc(v)}</td></tr>`).join('')}</table>`;
-}
-
-/** The whole printable page, as HTML. Every value is escaped. */
+/** The whole printable page, as HTML: the user's New Item Addition Request Form - E Brochure. Every value is escaped. */
 export function itemRequestPrintHtml(r: ItemRequest, printedOn: Date = new Date()): string {
   const qty = r.quantity > 0 ? `${num(r.quantity)} ${r.unit}`.trim() : '';
   const printed = `${String(printedOn.getDate()).padStart(2, '0')} ${MONTHS[printedOn.getMonth()]} ${printedOn.getFullYear()}`;
+  const asked = [r.productLine, r.itemType, r.pattern, r.size, qty].filter(Boolean).join(' · ');
+  const L = (v: string) => `<td class="l">${esc(v)}</td>`;
+  const V = (v: string, span = 1) => `<td class="v"${span > 1 ? ` colspan="${span}"` : ''}>${esc(v)}</td>`;
+  const head = (v: string) => `<tr><td class="h" colspan="6">${esc(v)}</td></tr>`;
+  const approved = [r.approvedByName, printDate(r.approvedOn)].filter(Boolean).join(' / ');
   return `<!DOCTYPE html>
-<html><head><meta charset="utf-8"><title>${esc(r.name)} - Item request</title>
+<html><head><meta charset="utf-8"><title>${esc(r.name)} - New item addition request</title>
 <style>
-@page { size: A4; margin: 14mm; }
+@page { size: A4; margin: 12mm; }
 * { box-sizing: border-box; }
-body { font: 12px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif; color: #111; margin: 0; }
-header { display: flex; justify-content: space-between; align-items: flex-end; border-bottom: 2px solid #111; padding-bottom: 8px; margin-bottom: 14px; }
-h1 { font-size: 18px; margin: 0; }
-.sub { color: #555; font-size: 11px; }
-.code { font: 600 22px/1.2 ui-monospace, Consolas, monospace; }
-h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: #444; margin: 16px 0 6px; border-bottom: 1px solid #ccc; padding-bottom: 3px; }
-table { width: 100%; border-collapse: collapse; }
-th { text-align: left; font-weight: 500; color: #555; width: 34%; padding: 3px 8px 3px 0; vertical-align: top; }
-td { padding: 3px 0; vertical-align: top; white-space: pre-wrap; }
-.none { color: #888; margin: 0; }
-.signs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 24px; margin-top: 48px; }
-.signs div { border-top: 1px solid #111; padding-top: 4px; font-size: 11px; color: #444; }
-footer { margin-top: 24px; font-size: 10px; color: #777; }
+body { font: 11.5px/1.35 Calibri, "Segoe UI", Arial, sans-serif; color: #111; margin: 0; }
+.title { background: #1f4e79; color: #fff; text-align: center; font-weight: 700; font-size: 16px; padding: 8px; margin-bottom: 10px; }
+.ref { display: flex; justify-content: space-between; font-size: 10.5px; color: #444; margin-bottom: 6px; }
+table { width: 100%; border-collapse: collapse; table-layout: fixed; }
+td { border: 1px solid #9a9a9a; padding: 6px 5px; vertical-align: middle; word-wrap: break-word; white-space: pre-wrap; }
+td.h { background: #4472c4; color: #fff; font-weight: 700; font-size: 12.5px; }
+td.l { background: #ddebf7; font-weight: 600; }
+td.v { text-align: center; }
+td.v.left { text-align: left; }
+.gap td { border: 0; padding: 4px; }
+.note { margin-top: 10px; background: #fce4e4; color: #c00000; font-weight: 700; font-size: 10.5px; padding: 8px; border: 1px solid #9a9a9a; }
+footer { margin-top: 8px; font-size: 9.5px; color: #777; }
 </style></head>
 <body>
-<header>
-  <div><h1>New item request</h1><div class="sub">${esc(r.name)} · ${esc(itemRequestLabel(r.status))}</div></div>
-  <div style="text-align:right">${r.itemCode ? `<div class="code">${esc(r.itemCode)}</div>` : ''}${
-    r.itemDescription ? `<div>${esc(r.itemDescription)}</div>` : ''
-  }</div>
-</header>
-<h2>Requested</h2>
-${rows([
-  ['Requested on', printDate(r.requestedOn, true)],
-  ['Rep', r.salesPerson],
-  ['Customer', r.customerName],
-  ['Product line', r.productLine],
-  ['Type', r.itemType],
-  ['Pattern', r.pattern],
-  ['Size', r.size],
-  ['Expected quantity', qty],
-  ['Note', r.note],
-])}
-<h2>Approved</h2>
-${rows([
-  ['Approved by', r.approvedBy],
-  ['Approved on', printDate(r.approvedOn, true)],
-  ["Manager's note", r.managerNote],
-])}
-<h2>Plant</h2>
-${rows([
-  ['Shared to plant on', printDate(r.plantSharedOn, true)],
-  ['Note to the plant', r.plantNote],
-  ['BOM', r.plantBom],
-  ['Roll weight', r.plantRollWeight > 0 ? `${num(r.plantRollWeight)} kg` : ''],
-  ['Size', r.plantSize],
-  ['Remarks', r.plantRemarks],
-  ['Answered by', r.plantBy],
-  ['Answered on', printDate(r.plantOn, true)],
-])}
-<h2>Item created in SAP</h2>
-${rows([
-  ['Item code', r.itemCode],
-  ['Description', r.itemDescription],
-  ['Created by', r.decidedBy],
-  ['On', printDate(r.decidedOn, true)],
-  ['Reply to the rep', r.reply],
-])}
-<div class="signs"><div>Accounts</div><div>Plant</div><div>Approved by</div></div>
+<div class="title">NEW ITEM ADDITION REQUEST FORM - E BROCHURE</div>
+<div class="ref"><span>${esc(r.name)}${asked ? ` · ${esc(asked)}` : ''}</span><span>${esc(itemRequestLabel(r.status))}</span></div>
+<table>
+<colgroup><col style="width:19%"><col style="width:16%"><col style="width:15%"><col style="width:17%"><col style="width:15%"><col style="width:18%"></colgroup>
+${head('1. ITEM REQUEST DETAILS')}
+<tr>${L('Item Description')}${V(r.plantItemDescription || r.itemDescription, 2)}${L('Customer')}${V(r.customerName, 2)}</tr>
+<tr>${L('Unit of Measurement (UoM)')}${V(r.plantUom)}${L('HSN')}${V(r.plantHsn)}${L('Tax rate')}${V(r.plantOn ? num(r.plantTaxRate) : '')}</tr>
+<tr>${L('Weight & packing std')}${V(r.plantWeightStd > 0 ? num(r.plantWeightStd) : '')}${L('Width')}${V(r.plantWidth)}${L('Base thickness')}${V(r.plantBaseThickness)}</tr>
+<tr>${L('Item to be created in')}<td class="v left" colspan="5">${esc(r.plantCompanies)}</td></tr>
+<tr>${L('Requested by - Name')}${V(r.salesPerson)}${L('Date of request')}${V(printDate(r.requestedOn), 3)}</tr>
+${r.plantRemarks ? `<tr>${L('Plant remarks')}<td class="v left" colspan="5">${esc(r.plantRemarks)}</td></tr>` : ''}
+<tr class="gap"><td colspan="6"></td></tr>
+${head('2. APPROVAL WORKFLOW')}
+<tr>${L('Marketing Manager – Recommendation / Comments including tyre size')}<td class="v left" colspan="5">${esc(
+    [r.managerNote, asked && `Requested: ${asked}`, r.note].filter(Boolean).join('\n'),
+  )}</td></tr>
+<tr>${L('Marketing Manager – Name / Signature / Date')}<td class="v left" colspan="5">${esc(approved)}</td></tr>
+<tr class="gap"><td colspan="6"></td></tr>
+${head('3. BROCHURE INCLUSION & ITEM CODE CREATION')}
+<tr>${L('Brochure Updated? (Yes / No)')}${V(r.brochureUpdated)}${L('Brochure Reference / Page No.')}${V(r.brochureRef, 3)}</tr>
+<tr>${L('Item Code Created By')}${V(r.status === 'Done' ? r.decidedByName : '')}${L('Item Code')}${V(r.itemCode, 3)}</tr>
+<tr>${L('Date of Item Code Creation')}${V(r.status === 'Done' ? printDate(r.decidedOn) : '')}${L('System Entry / Remarks')}${V(
+    [r.itemDescription, r.systemRemarks].filter(Boolean).join('\n'),
+    3,
+  )}</tr>
+</table>
+<div class="note">IMPORTANT: The requesting person / department must obtain approval from the Marketing Manager. The item must be officially added to the approved product brochure after MM approval. The item code may be created only after these steps are completed. Submit a separate form for each item.</div>
 <footer>Printed ${esc(printed)}</footer>
 <script>window.onload = function () { window.focus(); window.print(); };</script>
 </body></html>`;
