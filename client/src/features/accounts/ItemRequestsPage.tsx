@@ -357,7 +357,6 @@ function AnswerModal({
         {readOnly && line('Remarks', r.systemRemarks)}
         {readOnly && line('Reply', r.reply)}
       </div>
-      {err && <Alert tone="danger">{err}</Alert>}
       {!readOnly && toShare && (
         <>
           {field('Note to the plant (optional)', (
@@ -366,6 +365,7 @@ function AnswerModal({
           {field('Reply to the rep (needed to reject)', (
             <Textarea value={reply} onChange={(e) => setReply(e.target.value)} rows={2} disabled={busy} />
           ))}
+          {err && <Alert tone="danger">{err}</Alert>}
           <div className="ir-actions">
             <Button onClick={() => save('Rejected')} disabled={busy}>
               Reject
@@ -407,6 +407,7 @@ function AnswerModal({
           {field('Reply to the rep', (
             <Textarea value={reply} onChange={(e) => setReply(e.target.value)} rows={2} disabled={busy} />
           ))}
+          {err && <Alert tone="danger">{err}</Alert>}
           <div className="ir-actions">
             {printable && (
               <Button onClick={() => printItemRequest(r)} disabled={busy}>
@@ -474,9 +475,8 @@ function PlantModal({ r, onClose, onDone }: { r: ItemRequest; onClose: () => voi
         {line('Approved by', r.approvedByName)}
         {line('From accounts', r.plantNote)}
       </div>
-      {err && <Alert tone="danger">{err}</Alert>}
       <div className="tiny dim ir-section">1. Item request details</div>
-      {field('Item description', (
+      {field('Item description *', (
         <Input
           value={a.itemDescription}
           onChange={(e) => set('itemDescription', e.target.value)}
@@ -485,7 +485,7 @@ function PlantModal({ r, onClose, onDone }: { r: ItemRequest; onClose: () => voi
         />
       ))}
       <div className="ir-grid">
-        {field('Unit of measurement', (
+        {field('Unit of measurement *', (
           <Select value={a.uom} onChange={(e) => set('uom', e.target.value)} disabled={busy}>
             <option value="">—</option>
             {PLANT_UOMS.map((u) => (
@@ -495,14 +495,14 @@ function PlantModal({ r, onClose, onDone }: { r: ItemRequest; onClose: () => voi
             ))}
           </Select>
         ))}
-        {field('HSN', <Input value={a.hsn} onChange={(e) => set('hsn', e.target.value)} placeholder="40.08.2940" disabled={busy} />)}
-        {field('Tax rate (%)', (
+        {field('HSN *', <Input value={a.hsn} onChange={(e) => set('hsn', e.target.value)} placeholder="40.08.2940" disabled={busy} />)}
+        {field('Tax rate (%) *', (
           <Input type="number" min={0} max={100} value={a.taxRate} onChange={(e) => set('taxRate', e.target.value)} disabled={busy} />
         ))}
-        {field(`Price (₹ per ${a.uom || 'unit'}, incl. GST)`, (
+        {field(`Price (₹ per ${a.uom || 'unit'}, incl. GST) *`, (
           <Input type="number" min={0} step="0.01" value={a.price} onChange={(e) => set('price', e.target.value)} disabled={busy} />
         ))}
-        {field('Weight & packing std', (
+        {field('Weight & packing std *', (
           <Input type="number" min={0} step="0.01" value={a.weightStd} onChange={(e) => set('weightStd', e.target.value)} disabled={busy} />
         ))}
         {field('Width', <Input value={a.width} onChange={(e) => set('width', e.target.value)} disabled={busy} />)}
@@ -510,7 +510,7 @@ function PlantModal({ r, onClose, onDone }: { r: ItemRequest; onClose: () => voi
           <Input value={a.baseThickness} onChange={(e) => set('baseThickness', e.target.value)} disabled={busy} />
         ))}
       </div>
-      {field('Item to be created in', (
+      {field('Item to be created in * (tick at least one)', (
         <div className="ir-checks">
           {PLANT_COMPANIES.map((c) => (
             <label key={c}>
@@ -528,6 +528,7 @@ function PlantModal({ r, onClose, onDone }: { r: ItemRequest; onClose: () => voi
         </div>
       ))}
       {field('Remarks', <Textarea value={a.remarks} onChange={(e) => set('remarks', e.target.value)} rows={2} disabled={busy} />)}
+      {err && <Alert tone="danger">{err}</Alert>}
       <div className="ir-actions">
         <Button variant="primary" onClick={save} loading={busy}>
           Share back to accounts
