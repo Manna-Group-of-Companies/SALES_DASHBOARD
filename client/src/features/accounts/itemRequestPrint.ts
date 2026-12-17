@@ -62,6 +62,9 @@ footer { margin-top: 8px; font-size: 9.5px; color: #777; }
 ${head('1. ITEM REQUEST DETAILS')}
 <tr>${L('Item Description')}${V(r.plantItemDescription || r.itemDescription, 2)}${L('Customer')}${V(r.customerName, 2)}</tr>
 <tr>${L('Unit of Measurement (UoM)')}${V(r.plantUom)}${L('HSN')}${V(r.plantHsn)}${L('Tax rate')}${V(r.plantOn ? num(r.plantTaxRate) : '')}</tr>
+<tr>${L('Price (incl. GST)')}<td class="v left" colspan="5">${esc(
+    r.plantPrice > 0 ? `₹ ${num(r.plantPrice)} per ${r.plantUom || 'unit'}` : '',
+  )}</td></tr>
 <tr>${L('Weight & packing std')}${V(r.plantWeightStd > 0 ? num(r.plantWeightStd) : '')}${L('Width')}${V(r.plantWidth)}${L('Base thickness')}${V(r.plantBaseThickness)}</tr>
 <tr>${L('Item to be created in')}<td class="v left" colspan="5">${esc(r.plantCompanies)}</td></tr>
 <tr>${L('Requested by - Name')}${V(r.salesPerson)}${L('Date of request')}${V(printDate(r.requestedOn), 3)}</tr>

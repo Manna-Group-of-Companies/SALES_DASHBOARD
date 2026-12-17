@@ -80,6 +80,7 @@ describe('Share to Plant (17 Dec 2026)', () => {
     uom: string;
     hsn: string;
     tax_rate: string;
+    price: string;
     weight_std: string;
     companies: string[];
     ok: boolean;
@@ -91,6 +92,7 @@ describe('Share to Plant (17 Dec 2026)', () => {
         uom: c.uom,
         hsn: c.hsn,
         taxRate: c.tax_rate,
+        price: c.price,
         weightStd: c.weight_std,
         companies: c.companies,
       });

@@ -121,6 +121,8 @@ export interface ItemRequest {
   plantUom: string;
   plantHsn: string;
   plantTaxRate: number;
+  /** Per unit of plantUom, GST-inclusive as SAP holds prices. */
+  plantPrice: number;
   plantWeightStd: number;
   plantWidth: string;
   plantBaseThickness: string;
@@ -173,6 +175,7 @@ function toItemRequest(m: Record<string, unknown>): ItemRequest {
     plantUom: s(m.plant_uom),
     plantHsn: s(m.plant_hsn),
     plantTaxRate: Number(m.plant_tax_rate) || 0,
+    plantPrice: Number(m.plant_price) || 0,
     plantWeightStd: Number(m.plant_weight_std) || 0,
     plantWidth: s(m.plant_width),
     plantBaseThickness: s(m.plant_base_thickness),
@@ -220,6 +223,8 @@ export interface PlantAnswer {
   uom: string;
   hsn: string;
   taxRate: string;
+  /** Per unit of `uom`, including GST. */
+  price: string;
   weightStd: string;
   width: string;
   baseThickness: string;
@@ -228,13 +233,17 @@ export interface PlantAnswer {
 }
 
 /** Why the plant's form cannot be shared back yet, or null - the server's plant_answer_problem. */
-export function plantAnswerProblem(a: Pick<PlantAnswer, 'itemDescription' | 'uom' | 'hsn' | 'taxRate' | 'weightStd' | 'companies'>): string | null {
+export function plantAnswerProblem(
+  a: Pick<PlantAnswer, 'itemDescription' | 'uom' | 'hsn' | 'taxRate' | 'price' | 'weightStd' | 'companies'>,
+): string | null {
   if (!a.itemDescription.trim()) return 'Enter the item description.';
   if (!PLANT_UOMS.includes(a.uom)) return 'Choose the unit of measurement.';
   if (!a.hsn.trim()) return 'Enter the HSN code.';
   const tax = a.taxRate.trim() === '' ? NaN : Number(a.taxRate);
   if (!Number.isFinite(tax)) return 'Enter the tax rate.';
   if (tax < 0 || tax > 100) return 'The tax rate is a percentage, 0 to 100.';
+  const price = a.price.trim() === '' ? 0 : Number(a.price);
+  if (!(price > 0)) return 'Enter the price per unit, including GST.';
   const w = a.weightStd.trim() === '' ? 0 : Number(a.weightStd);
   if (!(w > 0)) return 'Enter the weight & packing standard.';
   if (a.companies.length === 0 || a.companies.some((c) => !PLANT_COMPANIES.includes(c))) {
@@ -252,6 +261,7 @@ export async function answerItemRequestForPlant(name: string, a: PlantAnswer): P
     uom: a.uom,
     hsn: a.hsn.trim(),
     tax_rate: a.taxRate.trim(),
+    price: a.price.trim(),
     weight_std: a.weightStd.trim(),
     width: a.width.trim(),
     base_thickness: a.baseThickness.trim(),

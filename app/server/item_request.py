@@ -8,7 +8,7 @@
 #                   unit, note, photo (a file_url already uploaded)
 #     approve     : name, decision = Approve | Reject, note (needed to Reject)
 #     share_plant : name, note (optional, for the plant)
-#     plant_reply : name, item_description, uom, hsn, tax_rate, weight_std,
+#     plant_reply : name, item_description, uom, hsn, tax_rate, price, weight_std,
 #                   width, base_thickness, companies (comma-separated), remarks
 #     decide      : name, status = Done | Rejected; Done: item_code,
 #                   item_description, brochure_updated (Yes | No), brochure_ref,
@@ -44,7 +44,8 @@
 # manager of Manna Treads (User.custom_is_production_manager, with
 # custom_production_company "Manna Treads") fills in section 1 of the New Item
 # Addition Request Form - E Brochure (the user's form, 17 Dec 2026): item
-# description, UoM, HSN, tax rate, weight & packing standard, width, base
+# description, UoM, HSN, tax rate, price (per UoM, GST-inclusive as SAP
+# holds prices; added the same day), weight & packing standard, width, base
 # thickness and the companies it is to be created in - and shares it back
 # ("Plant Done"). Section 2 is the manager's approval, already on the request.
 # Accounts then create the item in SAP and fill section 3 - brochure updated,
@@ -91,7 +92,7 @@ FIELDS = ["name", "status", "product_line", "item_type", "pattern", "size", "cus
           "approved_by", "approved_on", "manager_note", "item_code", "reply",
           "decided_by", "decided_on", "item_description",
           "plant_note", "plant_shared_by", "plant_shared_on",
-          "plant_item_description", "plant_uom", "plant_hsn", "plant_tax_rate", "plant_weight_std",
+          "plant_item_description", "plant_uom", "plant_hsn", "plant_tax_rate", "plant_price", "plant_weight_std",
           "plant_width", "plant_base_thickness", "plant_companies", "plant_remarks", "plant_by", "plant_on",
           "brochure_updated", "brochure_ref", "system_remarks"]
 # The new price-list names with the old quality in brackets (17 Nov 2026), and
@@ -128,7 +129,7 @@ def next_status(action, status, actor):
     return ""
 
 
-def plant_answer_problem(desc, uom, hsn, tax, weight, companies):
+def plant_answer_problem(desc, uom, hsn, tax, price, weight, companies):
     """Why the plant's form (section 1) cannot be shared back yet, or ""."""
     if not (desc or "").strip():
         return "Enter the item description."
@@ -142,6 +143,12 @@ def plant_answer_problem(desc, uom, hsn, tax, weight, companies):
         return "Enter the tax rate."
     if t < 0 or t > 100:
         return "The tax rate is a percentage, 0 to 100."
+    try:
+        p = float(price)
+    except Exception:
+        p = 0
+    if p <= 0:
+        return "Enter the price per unit, including GST."
     try:
         w = float(weight)
     except Exception:
@@ -316,9 +323,10 @@ elif action == "plant_reply":
     uom = clean(frappe.form_dict.get("uom"))
     hsn = clean(frappe.form_dict.get("hsn"))
     tax = clean(frappe.form_dict.get("tax_rate"))
+    price = clean(frappe.form_dict.get("price"))
     weight = clean(frappe.form_dict.get("weight_std"))
     companies = [c.strip() for c in clean(frappe.form_dict.get("companies")).split(",") if c.strip()]
-    problem = plant_answer_problem(desc, uom, hsn, tax, weight, companies)
+    problem = plant_answer_problem(desc, uom, hsn, tax, price, weight, companies)
     if problem:
         frappe.throw(problem)
     doc.status = to
@@ -326,6 +334,7 @@ elif action == "plant_reply":
     doc.plant_uom = uom
     doc.plant_hsn = hsn
     doc.plant_tax_rate = frappe.utils.flt(tax)
+    doc.plant_price = frappe.utils.flt(price)
     doc.plant_weight_std = frappe.utils.flt(weight)
     doc.plant_width = clean(frappe.form_dict.get("width"))
     doc.plant_base_thickness = clean(frappe.form_dict.get("base_thickness"))

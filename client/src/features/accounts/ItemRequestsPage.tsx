@@ -273,6 +273,7 @@ function PlantLines({ r }: { r: ItemRequest }) {
           {line('UoM', r.plantUom)}
           {line('HSN', r.plantHsn)}
           {line('Tax rate', `${r.plantTaxRate}%`)}
+          {line('Price', r.plantPrice > 0 ? `₹${r.plantPrice} per ${r.plantUom || 'unit'} incl. GST` : '')}
           {line('Weight & packing std', r.plantWeightStd > 0 ? String(r.plantWeightStd) : '')}
           {line('Width', r.plantWidth)}
           {line('Base thickness', r.plantBaseThickness)}
@@ -440,6 +441,7 @@ function PlantModal({ r, onClose, onDone }: { r: ItemRequest; onClose: () => voi
     uom: r.plantUom || (r.unit === 'Kg' ? 'Kgs' : PLANT_UOMS.includes(r.unit) ? r.unit : ''),
     hsn: r.plantHsn,
     taxRate: r.plantOn ? String(r.plantTaxRate) : '',
+    price: r.plantPrice > 0 ? String(r.plantPrice) : '',
     weightStd: r.plantWeightStd > 0 ? String(r.plantWeightStd) : '',
     width: r.plantWidth,
     baseThickness: r.plantBaseThickness,
@@ -496,6 +498,9 @@ function PlantModal({ r, onClose, onDone }: { r: ItemRequest; onClose: () => voi
         {field('HSN', <Input value={a.hsn} onChange={(e) => set('hsn', e.target.value)} placeholder="40.08.2940" disabled={busy} />)}
         {field('Tax rate (%)', (
           <Input type="number" min={0} max={100} value={a.taxRate} onChange={(e) => set('taxRate', e.target.value)} disabled={busy} />
+        ))}
+        {field(`Price (₹ per ${a.uom || 'unit'}, incl. GST)`, (
+          <Input type="number" min={0} step="0.01" value={a.price} onChange={(e) => set('price', e.target.value)} disabled={busy} />
         ))}
         {field('Weight & packing std', (
           <Input type="number" min={0} step="0.01" value={a.weightStd} onChange={(e) => set('weightStd', e.target.value)} disabled={busy} />

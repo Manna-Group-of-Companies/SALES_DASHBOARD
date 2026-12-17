@@ -32,6 +32,7 @@ const done: ItemRequest = {
   plantUom: 'Kgs',
   plantHsn: '40.08.2940',
   plantTaxRate: 18,
+  plantPrice: 1449.5,
   plantWeightStd: 30,
   plantWidth: '',
   plantBaseThickness: '16',
@@ -61,7 +62,7 @@ describe('item request printout: the New Item Addition Request Form - E Brochure
 
   it("carries the plant's details, the approval and accounts' answer", () => {
     for (const s of ['HOT MANNA BLUE 38 44 16 (PLATINUM)', '40.08.2940', '>18<', '>30<', '>16<', 'Hi-Tech Pretreads, Manna Treads',
-      'Anoop', '17 Dec 2026', 'KB PAREETH / 17 Dec 2026', 'HMB001370', 'Nikhil Sabu', '18 Dec 2026', 'Page 12', 'Created in both'])
+      'Anoop', '17 Dec 2026', 'KB PAREETH / 17 Dec 2026', 'HMB001370', 'Nikhil Sabu', '18 Dec 2026', 'Page 12', 'Created in both', '₹ 1449.5 per Kgs'])
       expect(html).toContain(s);
     expect(html).toContain('Printed 18 Dec 2026');
   });

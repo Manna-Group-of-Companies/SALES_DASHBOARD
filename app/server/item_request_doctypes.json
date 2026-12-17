@@ -43,6 +43,7 @@
         { "fieldname": "plant_uom", "label": "Unit of Measurement", "fieldtype": "Select", "options": "\nKgs\nRolls\nNos\nLitre", "read_only": 1 },
         { "fieldname": "plant_hsn", "label": "HSN", "fieldtype": "Data", "read_only": 1 },
         { "fieldname": "plant_tax_rate", "label": "Tax Rate (%)", "fieldtype": "Float", "read_only": 1 },
+        { "fieldname": "plant_price", "label": "Price (per UoM, incl. GST)", "fieldtype": "Currency", "read_only": 1 },
         { "fieldname": "column_break_plant", "fieldtype": "Column Break" },
         { "fieldname": "plant_weight_std", "label": "Weight & Packing Std", "fieldtype": "Float", "read_only": 1 },
         { "fieldname": "plant_width", "label": "Width", "fieldtype": "Data", "read_only": 1 },

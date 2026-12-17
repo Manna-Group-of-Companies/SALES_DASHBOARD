@@ -1,5 +1,5 @@
 {
-  "about": "Item requests go to the rep's manager first, then accounts (12 Nov 2026, the user), then the plant and back (17 Dec 2026, the user: Share to Plant). A rep's new request is 'Pending Manager': the rep's team manager, or the GM for a rep with no team, approves it on to accounts ('Pending') or rejects it with a reason. Accounts share an approved request to the plant ('With Plant'); Manna Treads' production manager fills in section 1 of the New Item Addition Request Form - E Brochure (item description, UoM, HSN, tax rate, weight & packing standard, width, base thickness, companies) and shares it back ('Plant Done'); only then do accounts create the item in SAP and answer Done with section 3 (item code, description, brochure updated, brochure reference, remarks), which is when the rep may order it. `plant_answer` and `done_answer` pin what each form needs, in the server (plant_answer_problem, done_problem) and on the dashboard (plantAnswerProblem, doneProblem). Accounts may reject at any stage after the manager. 'With accountant' and accountant_answers mean accounts (User.custom_is_accounts_staff); plant_answers means the production manager (User.custom_is_production_manager). Who may do what is decided by the manna_item_request Server Script (app/server/item_request.py, its next_status pinned by `transitions` through app/server/test_item_request.py), which hands each row can_approve and can_plant flags; `cases` pin what both apps call each stage and when they offer accounts or the plant an answer. An unknown or empty status reads as still with the manager - the safe direction, because it offers nobody an answer. Implemented in app/lib/core/item_request.dart and client/src/api/itemRequests.ts.",
+  "about": "Item requests go to the rep's manager first, then accounts (12 Nov 2026, the user), then the plant and back (17 Dec 2026, the user: Share to Plant). A rep's new request is 'Pending Manager': the rep's team manager, or the GM for a rep with no team, approves it on to accounts ('Pending') or rejects it with a reason. Accounts share an approved request to the plant ('With Plant'); Manna Treads' production manager fills in section 1 of the New Item Addition Request Form - E Brochure (item description, UoM, HSN, tax rate, price per UoM including GST, weight & packing standard, width, base thickness, companies) and shares it back ('Plant Done'); only then do accounts create the item in SAP and answer Done with section 3 (item code, description, brochure updated, brochure reference, remarks), which is when the rep may order it. `plant_answer` and `done_answer` pin what each form needs, in the server (plant_answer_problem, done_problem) and on the dashboard (plantAnswerProblem, doneProblem). Accounts may reject at any stage after the manager. 'With accountant' and accountant_answers mean accounts (User.custom_is_accounts_staff); plant_answers means the production manager (User.custom_is_production_manager). Who may do what is decided by the manna_item_request Server Script (app/server/item_request.py, its next_status pinned by `transitions` through app/server/test_item_request.py), which hands each row can_approve and can_plant flags; `cases` pin what both apps call each stage and when they offer accounts or the plant an answer. An unknown or empty status reads as still with the manager - the safe direction, because it offers nobody an answer. Implemented in app/lib/core/item_request.dart and client/src/api/itemRequests.ts.",
   "cases": [
     {
       "why": "A new request waits for the rep's manager; accounts cannot answer it yet.",
@@ -193,6 +193,7 @@
       "uom": "Kgs",
       "hsn": "40.08.2940",
       "tax_rate": "18",
+      "price": "1450",
       "weight_std": "30",
       "companies": [
         "Hi-Tech Pretreads",
@@ -206,6 +207,7 @@
       "uom": "Kgs",
       "hsn": "40.08.2940",
       "tax_rate": "18",
+      "price": "1450",
       "weight_std": "30",
       "companies": [
         "Manna Treads"
@@ -218,6 +220,7 @@
       "uom": "Kgs",
       "hsn": "40.08.2940",
       "tax_rate": "0",
+      "price": "1450",
       "weight_std": "30",
       "companies": [
         "Hi-Tech Pretreads",
@@ -231,6 +234,7 @@
       "uom": "Kgs",
       "hsn": "40.08.2940",
       "tax_rate": "18",
+      "price": "1450",
       "weight_std": "30",
       "companies": [
         "Hi-Tech Pretreads",
@@ -244,6 +248,7 @@
       "uom": "Tonnes",
       "hsn": "40.08.2940",
       "tax_rate": "18",
+      "price": "1450",
       "weight_std": "30",
       "companies": [
         "Hi-Tech Pretreads",
@@ -257,6 +262,7 @@
       "uom": "",
       "hsn": "40.08.2940",
       "tax_rate": "18",
+      "price": "1450",
       "weight_std": "30",
       "companies": [
         "Hi-Tech Pretreads",
@@ -270,6 +276,7 @@
       "uom": "Kgs",
       "hsn": "",
       "tax_rate": "18",
+      "price": "1450",
       "weight_std": "30",
       "companies": [
         "Hi-Tech Pretreads",
@@ -283,6 +290,7 @@
       "uom": "Kgs",
       "hsn": "40.08.2940",
       "tax_rate": "",
+      "price": "1450",
       "weight_std": "30",
       "companies": [
         "Hi-Tech Pretreads",
@@ -296,6 +304,7 @@
       "uom": "Kgs",
       "hsn": "40.08.2940",
       "tax_rate": "118",
+      "price": "1450",
       "weight_std": "30",
       "companies": [
         "Hi-Tech Pretreads",
@@ -309,6 +318,7 @@
       "uom": "Kgs",
       "hsn": "40.08.2940",
       "tax_rate": "eighteen",
+      "price": "1450",
       "weight_std": "30",
       "companies": [
         "Hi-Tech Pretreads",
@@ -317,11 +327,54 @@
       "ok": false
     },
     {
+      "why": "The price per unit is needed.",
+      "item_description": "HOT MANNA BLUE 38 44 16 (PLATINUM)",
+      "uom": "Kgs",
+      "hsn": "40.08.2940",
+      "tax_rate": "18",
+      "price": "",
+      "weight_std": "30",
+      "companies": [
+        "Hi-Tech Pretreads",
+        "Manna Treads"
+      ],
+      "ok": false
+    },
+    {
+      "why": "The price must be more than nothing.",
+      "item_description": "HOT MANNA BLUE 38 44 16 (PLATINUM)",
+      "uom": "Kgs",
+      "hsn": "40.08.2940",
+      "tax_rate": "18",
+      "price": "0",
+      "weight_std": "30",
+      "companies": [
+        "Hi-Tech Pretreads",
+        "Manna Treads"
+      ],
+      "ok": false
+    },
+    {
+      "why": "A price with paise is a price.",
+      "item_description": "HOT MANNA BLUE 38 44 16 (PLATINUM)",
+      "uom": "Kgs",
+      "hsn": "40.08.2940",
+      "tax_rate": "18",
+      "price": "1449.50",
+      "weight_std": "30",
+      "companies": [
+        "Hi-Tech Pretreads",
+        "Manna Treads"
+      ],
+      "ok": true
+    },
+    {
       "why": "The weight & packing standard is needed.",
       "item_description": "HOT MANNA BLUE 38 44 16 (PLATINUM)",
       "uom": "Kgs",
       "hsn": "40.08.2940",
       "tax_rate": "18",
+      "price": "1450",
       "weight_std": "",
       "companies": [
         "Hi-Tech Pretreads",
@@ -335,6 +388,7 @@
       "uom": "Kgs",
       "hsn": "40.08.2940",
       "tax_rate": "18",
+      "price": "1450",
       "weight_std": "0",
       "companies": [
         "Hi-Tech Pretreads",
@@ -348,6 +402,7 @@
       "uom": "Kgs",
       "hsn": "40.08.2940",
       "tax_rate": "18",
+      "price": "1450",
       "weight_std": "30",
       "companies": [],
       "ok": false
@@ -358,6 +413,7 @@
       "uom": "Kgs",
       "hsn": "40.08.2940",
       "tax_rate": "18",
+      "price": "1450",
       "weight_std": "30",
       "companies": [
         "Manna Treads",
