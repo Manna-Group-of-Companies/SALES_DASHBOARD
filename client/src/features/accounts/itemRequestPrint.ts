@@ -3,7 +3,9 @@
  * to print what was created). One A4 page laid out as the user's own New Item
  * Addition Request Form - E Brochure: 1. item request details (the plant's),
  * 2. approval workflow (the manager's approval), 3. brochure inclusion and
- * item code creation (accounts'). Opened in its own window so its A4 page
+ * item code creation (accounts'). Nikhil prints it once the plant has shared
+ * it back, the approval is signed on paper, then the item is made in SAP
+ * (17 Dec 2026, the user). Opened in its own window so its A4 page
  * rule touches no other print on the dashboard.
  */
 import { itemRequestLabel, type ItemRequest } from '@/api/itemRequests';
@@ -46,6 +48,8 @@ td.h { background: #4472c4; color: #fff; font-weight: 700; font-size: 12.5px; }
 td.l { background: #ddebf7; font-weight: 600; }
 td.v { text-align: center; }
 td.v.left { text-align: left; }
+td.sign { height: 22mm; vertical-align: top; position: relative; }
+td.sign .sig { position: absolute; left: 45%; bottom: 6px; color: #666; }
 .gap td { border: 0; padding: 4px; }
 .note { margin-top: 10px; background: #fce4e4; color: #c00000; font-weight: 700; font-size: 10.5px; padding: 8px; border: 1px solid #9a9a9a; }
 footer { margin-top: 8px; font-size: 9.5px; color: #777; }
@@ -67,7 +71,7 @@ ${head('2. APPROVAL WORKFLOW')}
 <tr>${L('Marketing Manager – Recommendation / Comments including tyre size')}<td class="v left" colspan="5">${esc(
     [r.managerNote, asked && `Requested: ${asked}`, r.note].filter(Boolean).join('\n'),
   )}</td></tr>
-<tr>${L('Marketing Manager – Name / Signature / Date')}<td class="v left" colspan="5">${esc(approved)}</td></tr>
+<tr>${L('Marketing Manager – Name / Signature / Date')}<td class="v left sign" colspan="5">${esc(approved)}<span class="sig">Signature:</span></td></tr>
 <tr class="gap"><td colspan="6"></td></tr>
 ${head('3. BROCHURE INCLUSION & ITEM CODE CREATION')}
 <tr>${L('Brochure Updated? (Yes / No)')}${V(r.brochureUpdated)}${L('Brochure Reference / Page No.')}${V(r.brochureRef, 3)}</tr>

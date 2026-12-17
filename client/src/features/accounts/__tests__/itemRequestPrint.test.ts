@@ -66,6 +66,10 @@ describe('item request printout: the New Item Addition Request Form - E Brochure
     expect(html).toContain('Printed 18 Dec 2026');
   });
 
+  it('leaves room to sign the approval by hand', () => {
+    expect(html).toContain('<span class="sig">Signature:</span>');
+  });
+
   it('escapes what people typed', () => {
     expect(html).not.toContain('<b>Tyres</b>');
     expect(html).toContain('A &lt;b&gt;Tyres&lt;/b&gt; &amp; Co');

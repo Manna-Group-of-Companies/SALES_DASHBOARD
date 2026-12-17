@@ -13,7 +13,10 @@
 #   With Plant      -> Manna Treads' production manager, the plant
 #                      (17 Dec 2026, Share to Plant);
 #   Plant Done      -> the accounts staff again: the plant shared it back;
-#   Done            -> the rep who asked, with the new SAP item code;
+#   Done            -> the rep who asked, with the new SAP item code and
+#                      description, and the sales manager who approved it
+#                      (17 Dec 2026, the user: the reply goes to the sales
+#                      manager, or to the rep with the description);
 #   Rejected        -> the rep who asked, with the reason - whether the
 #                      manager or accounts rejected it.
 # After Save runs on insert too, so a new request rings its manager. Nothing
@@ -93,6 +96,7 @@ try:
             text = "%s - create the item in SAP" % (doc.get("plant_item_description") or what)
         elif status == "Done":
             users.append(rep_user)
+            users.append((doc.get("approved_by") or "").strip())
             title = "Item created: %s" % (doc.get("item_code") or "")
             text = "%s is in SAP as %s%s - you can order it now" % (
                 what, doc.get("item_code") or "",
