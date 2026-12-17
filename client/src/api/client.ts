@@ -123,6 +123,7 @@ import {
   SALES_MANAGER_CANNOT_APPROVE,
 } from '@/domain/creditCommitment';
 import { stockFromKg, type StockFromKg } from '@/domain/stockFromKg';
+import { asOnThePhone } from '@/domain/stockView';
 import {
   COND_CLOSED,
   COND_OPEN,
@@ -3413,6 +3414,27 @@ async function listMinimumStock(): Promise<MinStockLine[]> {
   }));
 }
 
+/**
+ * The stock list as a Manna Treads rep's phone shows it — the "App Stock"
+ * page every login has (17 Dec 2026). The same warehouse read as
+ * `listMinimumStock`, narrowed to the phone's catalogue by `asOnThePhone`;
+ * the catalogue read is the phone's own `Api.getItems` filter.
+ */
+async function listPhoneStock(): Promise<MinStockLine[]> {
+  const [stock, items] = await Promise.all([
+    listMinimumStock(),
+    listDocs<Record<string, unknown>>(DOCTYPE.item, {
+      fields: ['name', ITEM_FIELD.units],
+      filters: [
+        ['disabled', '=', 0],
+        ['is_sales_item', '=', 1],
+      ],
+      limit: 0,
+    }),
+  ]);
+  return asOnThePhone(stock, new Map(items.map((i) => [String(i.name), i[ITEM_FIELD.units]])));
+}
+
 /*
  * A block of *production run* machinery stood here until 17 September 2026.
  *
@@ -6614,6 +6636,7 @@ export const Api = {
     decideOrder: decideSalesOrder,
     undoOrderRejection,
     listMinimumStock,
+    listPhoneStock,
     listItemOptions,
     setFulfilmentMode,
     saveOrderLines,

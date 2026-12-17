@@ -44,6 +44,9 @@ import logoInk from '@/assets/manna-logo.png';
 import logoWhite from '@/assets/manna-logo-white.png';
 import './layout.css';
 
+/** Every role there is, for an entry every login has. */
+const ALL_ROLES = Object.keys(ROLE_LABEL) as Role[];
+
 interface NavItem {
   to: string;
   label: string;
@@ -250,6 +253,8 @@ export function AppShell() {
     */
     { to: '/stock', label: 'Stock', icon: 'package', roles: ['sales_manager'], screen: 'stock', group: 'Sales' },
     { to: '/stock', label: 'Stock', icon: 'package', roles: ['production_manager', 'stock_manager'], group: 'Stock' },
+    // What the reps' app shows, for every login (17 Dec 2026, the user's request).
+    { to: '/app-stock', label: 'App Stock', icon: 'package', roles: ALL_ROLES, group: 'Stock' },
 
     { to: '/hr/employees', label: 'Employees', icon: 'user', roles: ['hr'], count: headcount, group: 'People' },
     { to: '/hr/leave', label: 'Leave Requests', icon: 'calendarMinus', roles: ['hr'], count: pendingLeave.length, urgent: pendingLeave.length > 0, group: 'People' },

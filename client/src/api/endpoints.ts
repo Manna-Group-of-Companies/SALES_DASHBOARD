@@ -722,6 +722,8 @@ export const ITEM_FIELD = {
   sapCode: 'custom_sap_item_code',
   /** "Data Available" | "No Data" — the master's own view of its weights. */
   weightStatus: 'custom_weight_data_status',
+  /** `|Manna Treads|Manna Tyre Retreads|` — the units that sell it; empty is all of them. */
+  units: 'custom_units',
 } as const;
 
 /**

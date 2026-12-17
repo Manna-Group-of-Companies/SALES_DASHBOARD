@@ -58,6 +58,48 @@ export function stockReading(
   };
 }
 
+/**
+ * The unit whose stock list the phone shows. Its Min Stock tile is offered
+ * to Manna Treads logins only, and the warehouse is Manna Treads'.
+ */
+export const PHONE_STOCK_UNIT = 'Manna Treads';
+
+/**
+ * True when an item belongs to `unit`, as the phone's `Api.sellsInUnit`
+ * decides it: `custom_units` holds `|Unit A|Unit B|`, and an item with no
+ * units recorded belongs to all of them, so an incomplete import shows more
+ * rather than an empty list.
+ */
+export function sellsInUnit(units: unknown, unit: string): boolean {
+  const s = String(units ?? '').trim();
+  if (!s || s === 'null') return true;
+  return s.toLowerCase().includes(`|${unit.trim().toLowerCase()}|`);
+}
+
+/**
+ * The stock list exactly as a Manna Treads rep's phone has it (17 Dec 2026,
+ * the user's request: one page on the website, for every login, showing the
+ * app's items and stock).
+ *
+ * The phone (`Api.getMinimumStockDetailed`) keeps a warehouse row only when
+ * its item is in the rep's catalogue — enabled, a sales item, sold in the
+ * unit — and then shows only items whose rolls can be worked out
+ * (`shownAsRollsAndBelts`). The Stock page shows every warehouse row, so
+ * without this a non-sales item such as the hidden BG EXPORT lines, or an
+ * item weighed in kilograms only, would be on the website and not on the
+ * phone. `sellable` maps each enabled sales item's code to its
+ * `custom_units`.
+ */
+export function asOnThePhone(
+  lines: MinStockLine[],
+  sellable: ReadonlyMap<string, unknown>,
+  unit: string = PHONE_STOCK_UNIT,
+): MinStockLine[] {
+  return lines.filter(
+    (l) => l.weightsKnown && sellable.has(l.itemCode) && sellsInUnit(sellable.get(l.itemCode), unit),
+  );
+}
+
 /** Anything left to sell, in whichever unit this reading is in. */
 export function hasStock(r: StockReading): boolean {
   return r.kind === 'rolls' ? r.rolls > 0 || r.belts > 0 : r.qty > 0;

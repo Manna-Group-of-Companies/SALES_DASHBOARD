@@ -528,6 +528,8 @@ export function AppRoutes() {
           zero on every row. Removed 17 September 2026.
         */}
         <Route path="stock" element={<StockRoute><SalesStockPage /></StockRoute>} />
+        {/* The reps' items and stock, for every login (17 Dec 2026). */}
+        <Route path="app-stock" element={<SalesStockPage asPhone />} />
 
         <Route
           path="hr/employees"

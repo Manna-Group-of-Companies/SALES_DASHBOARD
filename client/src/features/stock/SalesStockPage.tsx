@@ -30,6 +30,13 @@
  *
  * It is read-only apart from "Reload from SAP", which only asks the office
  * server to fetch; it writes no stock itself.
+ *
+ * APP STOCK (17 December 2026)
+ *
+ * With `asPhone` this is the "App Stock" page every login has: the items and
+ * stock a Manna Treads rep's phone shows, no more — `listPhoneStock` drops
+ * what the phone's catalogue does not hold and every item in kilograms only,
+ * whoever is looking, so nobody has the kilogram filter or tile here.
  */
 
 import { useEffect, useMemo, useState } from 'react';
@@ -60,9 +67,9 @@ interface Row {
   label: string;
 }
 
-export function SalesStockPage() {
+export function SalesStockPage({ asPhone = false }: { asPhone?: boolean }) {
   const user = useAppSelector(selectUser);
-  const managerView = seesUnweighedStock(user?.role);
+  const managerView = !asPhone && seesUnweighedStock(user?.role);
 
   const [pool, setPool] = useState<MinStockLine[]>([]);
   const [filter, setFilter] = useState<Filter>('sellable');
@@ -95,8 +102,7 @@ export function SalesStockPage() {
     let live = true;
     setLoading(true);
     setError(null);
-    Api.sales
-      .listMinimumStock()
+    (asPhone ? Api.sales.listPhoneStock() : Api.sales.listMinimumStock())
       .then((p) => {
         if (live) setPool(p);
       })
@@ -109,7 +115,7 @@ export function SalesStockPage() {
     return () => {
       live = false;
     };
-  }, [tick]);
+  }, [tick, asPhone]);
 
   const now = useMemo(() => serverNow(), [tick]);
 
@@ -180,11 +186,14 @@ export function SalesStockPage() {
     <div>
       <div className="page-head">
         <div className="grow">
-          <div className="page-head__title">Stock</div>
+          <div className="page-head__title">{asPhone ? 'App Stock' : 'Stock'}</div>
+          {asPhone && (
+            <div className="page-head__sub">The items and stock the reps' app shows, as rolls and belts.</div>
+          )}
         </div>
         <div className="cal__nav">
           <ExportButton
-            filename={`stock-${now.toISOString().slice(0, 10)}.xlsx`}
+            filename={`${asPhone ? 'app-stock' : 'stock'}-${now.toISOString().slice(0, 10)}.xlsx`}
             sheet="Stock"
             disabled={rows.length === 0}
             rows={() =>
