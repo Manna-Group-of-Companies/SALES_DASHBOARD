@@ -27,6 +27,7 @@
  * 3 Dec 2026). This differs from the production queue, which still hides the
  * customer (26 Sep 2026) — the plant screen was asked for with names.
  */
+import type { OrderApprovals } from './orderApprovals';
 import { PO_STATUS } from './orderStatus';
 import { cancelledInSap } from './sapOrderState';
 import { addDays, fromIso, isoDate, mondayOf } from './weeks';
@@ -68,6 +69,16 @@ export interface PlantOrder {
   sapSyncError?: string;
   mtSyncError?: string;
   changedAfterApproval: boolean;
+  /** The GM's approval stamp: a display name, and when (site time). */
+  gmApprovedBy?: string;
+  gmApprovedOn?: string;
+  /** `modified`, to know when what was read about the order is stale. */
+  modified?: string;
+  /**
+   * The manager's and the GM's approval, read for Orders by Date only;
+   * absent elsewhere.
+   */
+  approvals?: OrderApprovals;
   /** `null` when the lines could not be read. */
   lines: PlantLine[] | null;
 }

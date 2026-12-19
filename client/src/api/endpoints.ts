@@ -1103,6 +1103,11 @@ export const METHOD = {
    * stored file's `file_url`, which is what a Attach field actually holds.
    */
   uploadFile: '/api/method/upload_file',
+  /**
+   * What the Desk form's timeline is drawn from: the document's recent
+   * versions, comments and the like, for anyone who may read the document.
+   */
+  getDocinfo: '/api/method/frappe.desk.form.load.get_docinfo',
   /** Atomic reserve/release so two reps cannot oversell the same stock. */
   reserveStock: '/api/method/manna_sales.api.reserve_stock',
   releaseStock: '/api/method/manna_sales.api.release_stock',

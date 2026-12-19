@@ -18,6 +18,7 @@ import { UNITS } from '@/api/endpoints';
 import { formatDate } from '@/domain/orderRules';
 import { PO_STATUS, statusPill } from '@/domain/orderStatus';
 import { PLANT_STATUS_LABEL, placedTime, plantStatus, sapNumbers, type PlantOrder } from '@/domain/plantBoard';
+import { stampDay, type ApprovalStamp, type OrderApprovals } from '@/domain/orderApprovals';
 import { frappeToday } from '@/domain/serverClock';
 import { useAppSelector } from '@/store/hooks';
 import { selectUser } from '@/store/selectors';
@@ -42,6 +43,45 @@ function stateOf(o: PlantOrder): string {
 function remarkOf(o: PlantOrder): string {
   if (plantStatus(o) !== 'sap_failed') return '';
   return [o.mtSyncError, o.sapSyncError].map((e) => (e ?? '').trim()).filter(Boolean).join(' ');
+}
+
+type Step = 'manager' | 'gm';
+
+const UNKNOWN: Record<NonNullable<OrderApprovals['managerUnknown']>, string> = {
+  unread: 'Not read',
+  too_old: 'Not in history',
+};
+
+/**
+ * The manager's or the GM's approval in the Excel sheet: "2026-12-19 11:06 am",
+ * or "Sent to GM 2026-12-19 11:06 am" for the manager's escalation; '' for a
+ * step the order did not take, "Not in history" where the trail is too short.
+ */
+function stampCell(a: OrderApprovals | undefined, step: Step): string {
+  if (!a) return '';
+  const s = a[step];
+  if (!s) return step === 'manager' && a.managerUnknown ? UNKNOWN[a.managerUnknown] : '';
+  const when = `${stampDay(s.at)} ${placedTime(s.at)}`.trim();
+  return s.kind === 'sent_to_gm' ? `Sent to GM ${when}` : when;
+}
+
+/**
+ * One approval in the table: the time, the day too when it was not the
+ * order's own day, and who. A step the order did not take is a dash.
+ */
+function StampCell({ stamp, placedOn, unknown }: { stamp: ApprovalStamp | null; placedOn: string; unknown?: string }) {
+  if (!stamp) {
+    return unknown ? <span className="tiny dim">{unknown}</span> : <span className="dim">—</span>;
+  }
+  const day = stampDay(stamp.at);
+  return (
+    <>
+      <div>{placedTime(stamp.at) || '—'}</div>
+      {day && day !== placedOn && <div className="tiny dim">{formatDate(day)}</div>}
+      {stamp.kind === 'sent_to_gm' && <div className="tiny dim">Sent to GM</div>}
+      {stamp.by && <div className="tiny dim">{stamp.by}</div>}
+    </>
+  );
 }
 
 const kg = (n: number) => (Number.isFinite(n) ? Math.round(n * 100) / 100 : 0);
@@ -83,6 +123,10 @@ export function OrdersByDatePage() {
         'SAP order': sapNumbers(o),
         'Order date': o.placedOn,
         'Order time': placedTime(o.placedAt),
+        'Manager approved': stampCell(o.approvals, 'manager'),
+        'Manager approved by': o.approvals?.manager?.by ?? '',
+        'GM approved': stampCell(o.approvals, 'gm'),
+        'GM approved by': o.approvals?.gm?.by ?? '',
         'Delivery date': o.deliveryDate ?? '',
         Customer: o.customerName,
         Rep: o.rep,
@@ -173,6 +217,8 @@ export function OrdersByDatePage() {
               <tr>
                 <th>Order</th>
                 <th>Placed</th>
+                <th>Manager approved</th>
+                <th>GM approved</th>
                 <th>Customer</th>
                 <th>Rep · Route</th>
                 <th>Delivery</th>
@@ -192,6 +238,18 @@ export function OrdersByDatePage() {
                   <td style={{ whiteSpace: 'nowrap' }}>
                     <div>{placedTime(o.placedAt) || '—'}</div>
                     {by === 'delivery' && <div className="tiny dim">{formatDate(o.placedOn)}</div>}
+                  </td>
+                  {/* When the manager and the GM approved it (the user,
+                      19 Dec 2026), from orderApprovals. */}
+                  <td style={{ whiteSpace: 'nowrap' }}>
+                    <StampCell
+                      stamp={o.approvals?.manager ?? null}
+                      placedOn={o.placedOn}
+                      unknown={o.approvals?.managerUnknown && UNKNOWN[o.approvals.managerUnknown]}
+                    />
+                  </td>
+                  <td style={{ whiteSpace: 'nowrap' }}>
+                    <StampCell stamp={o.approvals?.gm ?? null} placedOn={o.placedOn} />
                   </td>
                   <td>{o.customerName}</td>
                   <td>
