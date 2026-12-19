@@ -100,6 +100,7 @@ import { round2 } from '@/domain/productRules';
 import { unitRateFor, weightUnit } from '@/domain/solutionLine';
 import { packsText } from '@/domain/accountantView';
 import type { PlantLine, PlantOrder } from '@/domain/plantBoard';
+import { orderApprovals, ownerName, type VersionEntry } from '@/domain/orderApprovals';
 import { addDays, isoDate } from '@/domain/weeks';
 
 import { frappeNow, frappeToday, noteServerDate, serverNow } from '@/domain/serverClock';
@@ -4390,7 +4391,65 @@ async function listOrdersForDay(
     ['docstatus', '!=', 2],
   ];
   if (unit) filters.push([SALES_ORDER_FIELD.unit, '=', unit]);
-  return readOrdersWithLines(filters);
+  const orders = await readOrdersWithLines(filters);
+  if (USE_MOCK) return orders;
+
+  // When the manager and the GM approved each (the user, 19 Dec 2026). The
+  // GM's is stamped on the order; the manager's only in its version trail,
+  // read like the lines: per order, six at a time, again only once changed.
+  const keyOf = (o: PlantOrder) => `${o.id}|${o.modified ?? ''}`;
+  const missing = orders.filter((o) => !orderHistoryCache.has(keyOf(o)));
+  for (let i = 0; i < missing.length; i += 6) {
+    await Promise.all(
+      missing.slice(i, i + 6).map(async (o) => {
+        const history = await readOrderHistory(o.id).catch(() => null);
+        if (history) orderHistoryCache.set(keyOf(o), history);
+      }),
+    );
+  }
+  return orders.map((o) => {
+    const history = orderHistoryCache.get(keyOf(o));
+    return {
+      ...o,
+      approvals: orderApprovals(o, history?.versions ?? null, (owner) => history?.names.get(owner) ?? ownerName(owner)),
+    };
+  });
+}
+
+interface OrderHistory {
+  versions: VersionEntry[];
+  /** Login -> full name, from what ERPNext sends with the trail. */
+  names: Map<string, string>;
+}
+
+/** Version trails already read, by `order|modified`. */
+const orderHistoryCache = new Map<string, OrderHistory>();
+
+/**
+ * An order's recent version trail, through `get_docinfo` - what the Desk
+ * form's timeline reads, so it needs only read access to the order (the
+ * `Version` list itself is the System Manager's). ERPNext returns the most
+ * recent few versions, newest first.
+ */
+async function readOrderHistory(id: string): Promise<OrderHistory> {
+  const { data } = await http.get<{
+    docinfo?: { versions?: unknown; user_info?: unknown };
+    message?: { docinfo?: { versions?: unknown; user_info?: unknown } };
+  }>(METHOD.getDocinfo, { params: { doctype: DOCTYPE.salesOrder, name: id } });
+  const info = data.docinfo ?? data.message?.docinfo ?? {};
+  const versions = (Array.isArray(info.versions) ? info.versions : []).map((v: Record<string, unknown>) => ({
+    owner: String(v.owner ?? ''),
+    creation: String(v.creation ?? ''),
+    data: v.data,
+  }));
+  const names = new Map<string, string>();
+  if (info.user_info && typeof info.user_info === 'object') {
+    for (const [login, u] of Object.entries(info.user_info as Record<string, Record<string, unknown>>)) {
+      const name = str(u?.fullname) ?? str(u?.full_name);
+      if (name) names.set(login, name);
+    }
+  }
+  return { versions, names };
 }
 
 /** Sales Orders matching `filters`, earliest delivery first, each with its lines. */
@@ -4444,6 +4503,9 @@ async function readOrdersWithLines(filters: Filter[]): Promise<PlantOrder[]> {
       sapSyncError: notNull(str(r[SALES_ORDER_FIELD.sapSyncError])),
       mtSyncError: notNull(str(r[SALES_ORDER_FIELD.mtSyncError])),
       changedAfterApproval: Number(r[SALES_ORDER_FIELD.changedAfterApproval]) === 1,
+      gmApprovedBy: notNull(str(r[SALES_ORDER_FIELD.gmApprovedBy])),
+      gmApprovedOn: notNull(str(r[SALES_ORDER_FIELD.gmApprovedOn])),
+      modified: notNull(str(r.modified)),
       lines: plantLineCache.get(keyOf(r)) ?? null,
     };
   });
