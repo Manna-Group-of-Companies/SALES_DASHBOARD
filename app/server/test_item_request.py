@@ -57,7 +57,8 @@ class ItemRequestRule(unittest.TestCase):
     def test_the_accounts_form(self):
         for c in FX["done_answer"]:
             with self.subTest(c["why"]):
-                got = RULE["done_problem"](c["item_code"], c["item_description"], c["brochure_updated"])
+                got = RULE["done_problem"](c["item_code"], c["item_description"], c["brochure_updated"],
+                                           c["via_plant"])
                 self.assertEqual(got == "", c["ok"], got)
 
 

@@ -168,10 +168,14 @@ def plant_answer_problem(desc, uom, hsn, tax, price, weight, companies):
     return ""
 
 
-def done_problem(code, desc, brochure):
+def done_problem(code, desc, brochure, via_plant):
     """Why accounts cannot answer Done yet (section 3), or ""."""
     if not (code or "").strip():
         return "Enter the item code created in SAP."
+    # Reply, never shared to the plant (19 Dec 2026, the user): the code and a
+    # message to the rep, as before the plant step. The form is the plant's.
+    if not via_plant:
+        return ""
     if not (desc or "").strip():
         return "Enter the item description as it is in SAP."
     if brochure not in ("Yes", "No"):
@@ -372,7 +376,7 @@ elif action == "decide":
     reply = clean(frappe.form_dict.get("reply"))
     brochure = clean(frappe.form_dict.get("brochure_updated"))
     if status == "Done":
-        problem = done_problem(code, desc, brochure)
+        problem = done_problem(code, desc, brochure, bool(doc.plant_shared_on))
         if problem:
             frappe.throw(problem)
     if status == "Rejected" and not reply:

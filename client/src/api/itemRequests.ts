@@ -280,9 +280,16 @@ export interface DoneAnswer {
   systemRemarks: string;
 }
 
-/** Why accounts cannot answer Done yet, or null - the server's done_problem. */
-export function doneProblem(a: Pick<DoneAnswer, 'itemCode' | 'itemDescription' | 'brochureUpdated'>): string | null {
+/**
+ * Why accounts cannot answer Done yet, or null - the server's done_problem.
+ * A request never shared to the plant needs only the code (Reply, 19 Dec 2026).
+ */
+export function doneProblem(
+  a: Pick<DoneAnswer, 'itemCode' | 'itemDescription' | 'brochureUpdated'>,
+  viaPlant: boolean,
+): string | null {
   if (!a.itemCode.trim()) return 'Enter the item code created in SAP.';
+  if (!viaPlant) return null;
   if (!a.itemDescription.trim()) return 'Enter the item description as it is in SAP.';
   if (a.brochureUpdated !== 'Yes' && a.brochureUpdated !== 'No') return 'Say whether the brochure is updated.';
   return null;

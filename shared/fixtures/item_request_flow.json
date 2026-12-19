@@ -1,5 +1,5 @@
 {
-  "about": "Item requests go to the rep's manager first, then accounts (12 Nov 2026, the user), then the plant and back (17 Dec 2026, the user: Share to Plant). A rep's new request is 'Pending Manager': the rep's team manager, or the GM for a rep with no team, approves it on to accounts ('Pending') or rejects it with a reason. Accounts share an approved request to the plant ('With Plant'); Manna Treads' production manager fills in section 1 of the New Item Addition Request Form - E Brochure (item description, UoM, HSN, tax rate, price per UoM including GST, weight & packing standard, width, base thickness, companies) and shares it back ('Plant Done'); accounts then create the item in SAP and answer Done. Sharing to the plant is accounts' choice, not a gate (19 Dec 2026, the user): most items accounts create themselves, straight from 'Pending', and only they know which need the plant. Done carries section 3 (item code, description, brochure updated, brochure reference, remarks), which is when the rep may order it. `plant_answer` and `done_answer` pin what each form needs, in the server (plant_answer_problem, done_problem) and on the dashboard (plantAnswerProblem, doneProblem). Accounts may reject at any stage after the manager. 'With accountant' and accountant_answers mean accounts (User.custom_is_accounts_staff); plant_answers means the production manager (User.custom_is_production_manager). Who may do what is decided by the manna_item_request Server Script (app/server/item_request.py, its next_status pinned by `transitions` through app/server/test_item_request.py), which hands each row can_approve and can_plant flags; `cases` pin what both apps call each stage and when they offer accounts or the plant an answer. An unknown or empty status reads as still with the manager - the safe direction, because it offers nobody an answer. Implemented in app/lib/core/item_request.dart and client/src/api/itemRequests.ts.",
+  "about": "Item requests go to the rep's manager first, then accounts (12 Nov 2026, the user), then the plant and back (17 Dec 2026, the user: Share to Plant). A rep's new request is 'Pending Manager': the rep's team manager, or the GM for a rep with no team, approves it on to accounts ('Pending') or rejects it with a reason. Accounts share an approved request to the plant ('With Plant'); Manna Treads' production manager fills in section 1 of the New Item Addition Request Form - E Brochure (item description, UoM, HSN, tax rate, price per UoM including GST, weight & packing standard, width, base thickness, companies) and shares it back ('Plant Done'); accounts then create the item in SAP and answer Done. Sharing to the plant is accounts' choice, not a gate (19 Dec 2026, the user): most items accounts create themselves, straight from 'Pending', and only they know which need the plant. Done carries section 3 (item code, description, brochure updated, brochure reference, remarks), which is when the rep may order it. `plant_answer` and `done_answer` pin what each form needs (a request that never went to the plant needs only the item code, 19 Dec 2026), in the server (plant_answer_problem, done_problem) and on the dashboard (plantAnswerProblem, doneProblem). Accounts may reject at any stage after the manager. 'With accountant' and accountant_answers mean accounts (User.custom_is_accounts_staff); plant_answers means the production manager (User.custom_is_production_manager). Who may do what is decided by the manna_item_request Server Script (app/server/item_request.py, its next_status pinned by `transitions` through app/server/test_item_request.py), which hands each row can_approve and can_plant flags; `cases` pin what both apps call each stage and when they offer accounts or the plant an answer. An unknown or empty status reads as still with the manager - the safe direction, because it offers nobody an answer. Implemented in app/lib/core/item_request.dart and client/src/api/itemRequests.ts.",
   "cases": [
     {
       "why": "A new request waits for the rep's manager; accounts cannot answer it yet.",
@@ -425,6 +425,7 @@
   "done_answer": [
     {
       "why": "Code, description and the brochure answered.",
+      "via_plant": true,
       "item_code": "HMB003160",
       "item_description": "HOT MANNA BLUE 38 44 16 (PLATINUM)",
       "brochure_updated": "Yes",
@@ -432,6 +433,7 @@
     },
     {
       "why": "The brochure may not be updated yet; saying so is an answer.",
+      "via_plant": true,
       "item_code": "HMB003160",
       "item_description": "X",
       "brochure_updated": "No",
@@ -439,6 +441,7 @@
     },
     {
       "why": "No code.",
+      "via_plant": true,
       "item_code": "",
       "item_description": "X",
       "brochure_updated": "Yes",
@@ -446,6 +449,7 @@
     },
     {
       "why": "No description.",
+      "via_plant": true,
       "item_code": "HMB003160",
       "item_description": "",
       "brochure_updated": "Yes",
@@ -453,9 +457,26 @@
     },
     {
       "why": "The brochure question unanswered.",
+      "via_plant": true,
       "item_code": "HMB003160",
       "item_description": "X",
       "brochure_updated": "",
+      "ok": false
+    },
+    {
+      "why": "Reply, without the plant (19 Dec 2026, the user): the item code is all accounts give, with a message to the rep.",
+      "via_plant": false,
+      "item_code": "HMB003160",
+      "item_description": "",
+      "brochure_updated": "",
+      "ok": true
+    },
+    {
+      "why": "Reply still needs the code: it is what the rep orders.",
+      "via_plant": false,
+      "item_code": "  ",
+      "item_description": "X",
+      "brochure_updated": "Yes",
       "ok": false
     }
   ]

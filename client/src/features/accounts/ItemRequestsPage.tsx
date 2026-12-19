@@ -336,6 +336,7 @@ function AnswerModal({
   // Share to Plant pressed on an approved request (17 Dec 2026). Reply on the
   // same request opens the item-code form straight away (19 Dec 2026).
   const toShare = share && r.status === WITH_ACCOUNTANT;
+  const viaPlant = Boolean(r.plantSharedOn);
 
   async function run(work: () => Promise<void>) {
     setBusy(true);
@@ -353,7 +354,7 @@ function AnswerModal({
   function save(status: 'Done' | 'Rejected') {
     const done = { itemCode: code, itemDescription: desc, brochureUpdated: brochure, brochureRef, systemRemarks: remarks };
     if (status === 'Done') {
-      const problem = doneProblem(done);
+      const problem = doneProblem(done, viaPlant);
       if (problem) return setErr(problem);
     }
     if (status === 'Rejected' && !reply.trim()) return setErr('Say why it is rejected.');
@@ -398,7 +399,27 @@ function AnswerModal({
           </div>
         </>
       )}
-      {!readOnly && !toShare && (
+      {!readOnly && !toShare && !viaPlant && (
+        // Reply (19 Dec 2026, the user): the code and a message to the rep, as before the plant step.
+        <>
+          {field('Item code created in SAP', (
+            <Input value={code} onChange={(e) => setCode(e.target.value)} placeholder="e.g. HMB003160" disabled={busy} />
+          ))}
+          {field('Reply to the rep', (
+            <Textarea value={reply} onChange={(e) => setReply(e.target.value)} rows={2} disabled={busy} />
+          ))}
+          {err && <Alert tone="danger">{err}</Alert>}
+          <div className="ir-actions">
+            <Button onClick={() => save('Rejected')} disabled={busy}>
+              Reject
+            </Button>
+            <Button variant="primary" onClick={() => save('Done')} loading={busy}>
+              Done → rep
+            </Button>
+          </div>
+        </>
+      )}
+      {!readOnly && !toShare && viaPlant && (
         <>
           <div className="tiny dim ir-section">3. Brochure inclusion &amp; item code creation</div>
           <div className="ir-grid">

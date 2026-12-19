@@ -105,11 +105,15 @@ describe('Share to Plant (17 Dec 2026)', () => {
     item_code: string;
     item_description: string;
     brochure_updated: string;
+    via_plant: boolean;
     ok: boolean;
   }
   for (const c of (fixture as unknown as { done_answer: DoneCase[] }).done_answer) {
     it(`accounts' form: ${c.why}`, () => {
-      const got = doneProblem({ itemCode: c.item_code, itemDescription: c.item_description, brochureUpdated: c.brochure_updated });
+      const got = doneProblem(
+        { itemCode: c.item_code, itemDescription: c.item_description, brochureUpdated: c.brochure_updated },
+        c.via_plant,
+      );
       expect(got === null).toBe(c.ok);
     });
   }
