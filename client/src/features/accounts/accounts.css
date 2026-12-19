@@ -158,6 +158,7 @@
 .ir-line { display: grid; grid-template-columns: 90px 1fr; gap: 8px; font-size: 13px; }
 .ir-photo { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; }
 .ir-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; }
+.ir-row-actions { display: inline-flex; gap: 6px; }
 .ir-plant { display: grid; gap: 6px; padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; margin-top: 4px; }
 .ir-field { display: grid; gap: 4px; margin-top: 10px; }
 .ir-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 0 12px; }

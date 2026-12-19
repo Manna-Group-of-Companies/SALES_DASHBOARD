@@ -9,6 +9,8 @@
  * to the plant; the production manager fills in the BOM, roll weight, size
  * and remarks here and shares it back; accounts then create the item in SAP
  * and answer Done with its code and description, and can print the request.
+ * The plant is accounts' choice, not a gate (19 Dec 2026, the user): Reply
+ * answers Done straight from their queue, for the items they make themselves.
  */
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import {
@@ -63,6 +65,12 @@ export function ItemRequestsPage() {
   const [show, setShow] = useState<Show>(isManager ? WITH_MANAGER : isPlant ? WITH_PLANT : WITH_ACCOUNTANT);
   const [rep, setRep] = useState('');
   const [open, setOpen] = useState<ItemRequest | null>(null);
+  // Which of accounts' two answers to a request in their queue was pressed.
+  const [sharing, setSharing] = useState(false);
+  const openAs = (r: ItemRequest, share: boolean) => {
+    setSharing(share);
+    setOpen(r);
+  };
   const canAnswer = (r: ItemRequest) => answersRequests && accountantAnswers(r.status);
 
   useEffect(() => {
@@ -170,22 +178,28 @@ export function ItemRequestsPage() {
                         <Badge tone="warn">{itemRequestLabel(r.status)}</Badge>
                       )}
                     </td>
-                    <td className="right">
-                      <Button
-                        size="sm"
-                        variant={canAnswer(r) || r.canApprove || r.canPlant ? 'primary' : 'default'}
-                        onClick={() => setOpen(r)}
-                      >
-                        {canAnswer(r)
-                          ? r.status === WITH_ACCOUNTANT
-                            ? 'Share to Plant'
-                            : 'Create item'
-                          : r.canApprove
-                            ? 'Approve'
-                            : r.canPlant
-                              ? 'Fill in'
-                              : 'View'}
-                      </Button>
+                    <td className="right nowrap">
+                      {canAnswer(r) && r.status === WITH_ACCOUNTANT ? (
+                        // Both, always (19 Dec 2026, the user): accounts make most
+                        // items themselves and send only some to the plant, and
+                        // only they know which.
+                        <div className="ir-row-actions">
+                          <Button size="sm" onClick={() => openAs(r, false)}>
+                            Reply
+                          </Button>
+                          <Button size="sm" variant="primary" onClick={() => openAs(r, true)}>
+                            Share to Plant
+                          </Button>
+                        </div>
+                      ) : (
+                        <Button
+                          size="sm"
+                          variant={canAnswer(r) || r.canApprove || r.canPlant ? 'primary' : 'default'}
+                          onClick={() => openAs(r, false)}
+                        >
+                          {canAnswer(r) ? 'Create item' : r.canApprove ? 'Approve' : r.canPlant ? 'Fill in' : 'View'}
+                        </Button>
+                      )}
                     </td>
                   </tr>
                 ))}
@@ -218,6 +232,7 @@ export function ItemRequestsPage() {
           <AnswerModal
             r={open}
             readOnly={!canAnswer(open)}
+            share={sharing}
             onClose={() => setOpen(null)}
             onDone={() => {
               setOpen(null);
@@ -298,11 +313,13 @@ const field = (label: string, input: ReactNode) => (
 function AnswerModal({
   r,
   readOnly,
+  share,
   onClose,
   onDone,
 }: {
   r: ItemRequest;
   readOnly: boolean;
+  share: boolean;
   onClose: () => void;
   onDone: () => void;
 }) {
@@ -316,8 +333,9 @@ function AnswerModal({
   const [plantNote, setPlantNote] = useState('');
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
-  // Approved and not yet shared: the next step is the plant's (17 Dec 2026).
-  const toShare = r.status === WITH_ACCOUNTANT;
+  // Share to Plant pressed on an approved request (17 Dec 2026). Reply on the
+  // same request opens the item-code form straight away (19 Dec 2026).
+  const toShare = share && r.status === WITH_ACCOUNTANT;
 
   async function run(work: () => Promise<void>) {
     setBusy(true);

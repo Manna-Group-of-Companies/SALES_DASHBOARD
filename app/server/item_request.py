@@ -48,6 +48,9 @@
 # holds prices; added the same day), weight & packing standard, width, base
 # thickness and the companies it is to be created in - and shares it back
 # ("Plant Done"). Section 2 is the manager's approval, already on the request.
+# The plant is accounts' choice, not a gate (19 Dec 2026, the user): most
+# items accounts create themselves and answer Done straight from "Pending";
+# only they know which ones need the plant.
 # Accounts then create the item in SAP and fill section 3 - brochure updated,
 # its reference, the item code, system entry remarks - and answer Done, which
 # is what the rep's app shows before an order is put against it. The plant
@@ -121,8 +124,10 @@ def next_status(action, status, actor):
     if action == "plant_reply":
         return "Plant Done" if status == "With Plant" and actor == "plant" else ""
     if action == "done":
-        # Only once the plant has shared it back; Done again corrects the code.
-        return "Done" if status in ("Plant Done", "Done") and actor == "accounts" else ""
+        # Straight from Pending as well (19 Dec 2026, the user): accounts make
+        # most items themselves and share only some to the plant. Not while the
+        # plant has it. Done again corrects the code.
+        return "Done" if status in ("Pending", "Plant Done", "Done") and actor == "accounts" else ""
     if action == "reject":
         ok = ("Pending", "With Plant", "Plant Done", "Done", "Rejected")
         return "Rejected" if status in ok and actor == "accounts" else ""
@@ -359,8 +364,6 @@ elif action == "decide":
     if not to:
         if doc.status == "Pending Manager":
             frappe.throw("The manager has not approved this request yet.")
-        if status == "Done" and doc.status == "Pending":
-            frappe.throw("Share it to the plant first: the item is created once the plant shares it back.")
         if status == "Done" and doc.status == "With Plant":
             frappe.throw("The plant has not shared it back yet.")
         frappe.throw("This request cannot be answered now.")

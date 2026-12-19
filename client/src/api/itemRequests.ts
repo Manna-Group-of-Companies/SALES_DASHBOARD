@@ -49,8 +49,9 @@ export function itemRequestLabel(status: string): string {
 }
 
 /**
- * Whether accounts have a step to take: share it to the plant once the manager
- * has approved, and create the item once the plant has shared it back.
+ * Whether accounts have a step to take: once the manager has approved, create
+ * the item or share it to the plant first (their choice, 19 Dec 2026); and
+ * create it once the plant has shared it back.
  */
 export const accountantAnswers = (status: string) => status === WITH_ACCOUNTANT || status === BACK_FROM_PLANT;
 

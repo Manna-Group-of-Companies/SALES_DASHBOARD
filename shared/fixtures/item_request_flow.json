@@ -1,5 +1,5 @@
 {
-  "about": "Item requests go to the rep's manager first, then accounts (12 Nov 2026, the user), then the plant and back (17 Dec 2026, the user: Share to Plant). A rep's new request is 'Pending Manager': the rep's team manager, or the GM for a rep with no team, approves it on to accounts ('Pending') or rejects it with a reason. Accounts share an approved request to the plant ('With Plant'); Manna Treads' production manager fills in section 1 of the New Item Addition Request Form - E Brochure (item description, UoM, HSN, tax rate, price per UoM including GST, weight & packing standard, width, base thickness, companies) and shares it back ('Plant Done'); only then do accounts create the item in SAP and answer Done with section 3 (item code, description, brochure updated, brochure reference, remarks), which is when the rep may order it. `plant_answer` and `done_answer` pin what each form needs, in the server (plant_answer_problem, done_problem) and on the dashboard (plantAnswerProblem, doneProblem). Accounts may reject at any stage after the manager. 'With accountant' and accountant_answers mean accounts (User.custom_is_accounts_staff); plant_answers means the production manager (User.custom_is_production_manager). Who may do what is decided by the manna_item_request Server Script (app/server/item_request.py, its next_status pinned by `transitions` through app/server/test_item_request.py), which hands each row can_approve and can_plant flags; `cases` pin what both apps call each stage and when they offer accounts or the plant an answer. An unknown or empty status reads as still with the manager - the safe direction, because it offers nobody an answer. Implemented in app/lib/core/item_request.dart and client/src/api/itemRequests.ts.",
+  "about": "Item requests go to the rep's manager first, then accounts (12 Nov 2026, the user), then the plant and back (17 Dec 2026, the user: Share to Plant). A rep's new request is 'Pending Manager': the rep's team manager, or the GM for a rep with no team, approves it on to accounts ('Pending') or rejects it with a reason. Accounts share an approved request to the plant ('With Plant'); Manna Treads' production manager fills in section 1 of the New Item Addition Request Form - E Brochure (item description, UoM, HSN, tax rate, price per UoM including GST, weight & packing standard, width, base thickness, companies) and shares it back ('Plant Done'); accounts then create the item in SAP and answer Done. Sharing to the plant is accounts' choice, not a gate (19 Dec 2026, the user): most items accounts create themselves, straight from 'Pending', and only they know which need the plant. Done carries section 3 (item code, description, brochure updated, brochure reference, remarks), which is when the rep may order it. `plant_answer` and `done_answer` pin what each form needs, in the server (plant_answer_problem, done_problem) and on the dashboard (plantAnswerProblem, doneProblem). Accounts may reject at any stage after the manager. 'With accountant' and accountant_answers mean accounts (User.custom_is_accounts_staff); plant_answers means the production manager (User.custom_is_production_manager). Who may do what is decided by the manna_item_request Server Script (app/server/item_request.py, its next_status pinned by `transitions` through app/server/test_item_request.py), which hands each row can_approve and can_plant flags; `cases` pin what both apps call each stage and when they offer accounts or the plant an answer. An unknown or empty status reads as still with the manager - the safe direction, because it offers nobody an answer. Implemented in app/lib/core/item_request.dart and client/src/api/itemRequests.ts.",
   "cases": [
     {
       "why": "A new request waits for the rep's manager; accounts cannot answer it yet.",
@@ -9,7 +9,7 @@
       "plant_answers": false
     },
     {
-      "why": "Approved by the manager: now accounts', to share to the plant.",
+      "why": "Approved by the manager: now accounts', to create and answer, or to share to the plant first.",
       "status": "Pending",
       "label": "With accountant",
       "accountant_answers": true,
@@ -116,11 +116,11 @@
       "expect": "Done"
     },
     {
-      "why": "Not straight from accounts' queue: the plant comes first.",
+      "why": "Straight from accounts' queue too (19 Dec 2026, the user): accounts create most items themselves and share only some to the plant, and only they know which.",
       "action": "done",
       "from": "Pending",
       "actor": "accounts",
-      "expect": "REFUSED"
+      "expect": "Done"
     },
     {
       "why": "Not while the plant has it.",
