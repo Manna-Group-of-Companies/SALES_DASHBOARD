@@ -58,13 +58,16 @@ describe("production's order sheet", () => {
     expect(rows.slice(2).map((r) => r[1])).toEqual(['HOT VERDO 40 14', 'HOT VERDO 110 14', 'VULCANIZING SOLUTION MANNA 30']);
   });
 
-  it('colours each item by its TRP grade, and leaves one with no grade white', () => {
-    const fills = (itemName: string, family: PlantLine['family'] = 'tread') =>
-      ordersSheet(input({ orders: [order({ lines: [line({ itemName, family })] })] })).rows[2]!.cells.slice(0, 2).map((c) => c.style?.fill);
-    expect(fills('HOT MANNA BLUE 40 14 (PLATINUM)')).toEqual(['1565C0', 'CFE2F7']);
-    expect(fills('PCTR VERDO DR 145 93 (POLY GOLD)')).toEqual(['C79100', 'FFEBB0']);
-    expect(fills('BG MANNA 240 04', 'gum')).toEqual(['795548', 'EBDDD6']);
-    expect(fills('HOT MANNA BLUE TRACTOR 40 14')).toEqual([undefined, undefined]);
+  it("puts a whole order, heading and items, in its rep's light colour, with the rep's name", () => {
+    const lines = [line({}), line({ itemName: 'HOT MANNA BLUE 40 14 (PLATINUM)' }), line({ itemName: 'BG MANNA 240 04', family: 'gum' })];
+    const orders = ['Amjad Pr', 'Jaimon D', 'Amjad Pr', ''].map((rep) => order({ rep, lines }));
+    const rows = ordersSheet(input({ orders })).rows.slice(1);
+    const fillsOf = (i: number) => [...new Set(rows.slice(i * 4, i * 4 + 4).flatMap((r) => r.cells.map((c) => c.style?.fill)))];
+    expect([0, 1, 2, 3].map(fillsOf)).toEqual([['FFD9B3'], ['FAD1E0'], ['FFD9B3'], [undefined]]);
+    expect(rows[0]!.cells[0]!.value).toBe('SAL-ORD-2026-00241 - Royal Tyres · Rep: Amjad Pr');
+    expect(rows[12]!.cells[0]!.value).toBe('SAL-ORD-2026-00241 - Royal Tyres');
+    const rejected = values(input({ orders: [order({ rep: 'Jaimon D' })], warning: () => 'Rejected' }));
+    expect(rejected[1]).toEqual(['SAL-ORD-2026-00241 - Royal Tyres (Rejected) · Rep: Jaimon D']);
   });
 
   it('counts belts from the item master, and loose belts with them', () => {
@@ -103,13 +106,13 @@ describe("production's order sheet", () => {
 
 describe('the file', () => {
   it('opens, with both tabs, the merged band and the numbers as numbers', async () => {
-    const bytes = await buildWorkbook([ordersSheet(input({})), plainSheet('Details', [{ Order: 'A', Kg: 1.5 }, { Order: 'B', Note: 'x' }])]);
+    const bytes = await buildWorkbook([ordersSheet(input({ orders: [order({ rep: 'Amjad Pr' })] })), plainSheet('Details', [{ Order: 'A', Kg: 1.5 }, { Order: 'B', Note: 'x' }])]);
     const wb = XLSX.read(bytes, { cellStyles: true });
     expect(wb.SheetNames).toEqual(['Orders 2026-12-26', 'Details']);
     const ws = wb.Sheets['Orders 2026-12-26']!;
     expect(ws['!merges']).toEqual([{ s: { r: 1, c: 0 }, e: { r: 1, c: 6 } }]);
     expect(ws.F3).toMatchObject({ t: 'n', v: 23.2 });
-    expect(ws.A3.s.fgColor.rgb).toBe('212121');
+    expect(ws.A3.s.fgColor.rgb).toBe('FFD9B3');
     expect(XLSX.utils.sheet_to_json(wb.Sheets.Details!, { header: 1 })).toEqual([['Order', 'Kg', 'Note'], ['A', 1.5], ['B', , 'x']]);
   });
 

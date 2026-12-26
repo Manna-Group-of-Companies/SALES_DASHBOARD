@@ -8,8 +8,8 @@
  * replaced on the menu the same day the plant screen was hidden.
  *
  * The Excel file has two tabs. The first is production's own format (the
- * user, 26 Dec 2026): each order as a band with its items under it, coloured
- * by TRP grade - `ordersSheet`. The second, Details, is what is on screen: one
+ * user, 26 Dec 2026): each order as a band with its items under it, in the
+ * sales rep's colour - `ordersSheet`. The second, Details, is what is on screen: one
  * row per line, the order's facts repeated on each, so it sorts and filters
  * without merged cells.
  */

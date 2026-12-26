@@ -3,7 +3,9 @@
  *
  * The twin of the phone's `app/lib/core/product_grade.dart` and the grade
  * colours in `product_row.dart`, so Black Pearl is the same colour on the
- * reps' order screen and in production's Excel sheet (26 Dec 2026).
+ * reps' order screen and in production's Excel sheet (26 Dec 2026). The sheet
+ * went over to the sales reps' colours the same evening (`repColour`), so
+ * nothing on the dashboard uses this now.
  *
  * No field holds the grade. The item names carry it in two styles - "TREAD
  * RUBBER PRECURED BLACK PEARL 140 MSR 93" and SAP's own "PCTR MANNA DOUBLE

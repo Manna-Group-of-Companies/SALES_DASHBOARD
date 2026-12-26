@@ -4,14 +4,14 @@
  * items A to Z under it, and columns for rolls, belts, weight per belt,
  * quantity and stock.
  *
- * Each item row is coloured by its TRP grade - Black Pearl, Platinum, Poly
- * Gold, and so on, from `productGrade` - with the grade's full colour on the
- * item number and a light tint of it across the row, so the sheet still reads
- * when printed. An item with no grade stays white.
+ * A whole order, band and items, is in its sales rep's light colour, from
+ * `repColours`. The items were coloured by TRP grade for a few hours; the user
+ * chose the rep's colour alone (26 Dec 2026). The band ends with the rep's
+ * name, so a black-and-white print still says whose it is.
  */
 
 import type { PlantLine, PlantOrder } from '@/domain/plantBoard';
-import { productMark } from '@/domain/productGrade';
+import { repColours } from '@/domain/repColour';
 import type { BeltFacts } from '@/api/client';
 import type { CellStyle, StyledRow, StyledSheet } from '@/features/reports/styledWorkbook';
 
@@ -26,7 +26,7 @@ const COLUMNS: { title: string; width: number }[] = [
 ];
 
 const HEADER: CellStyle = { size: 14, bold: true, align: 'center', wrap: true, border: true };
-const BAND: CellStyle = { font: 'Cascadia Mono', size: 14, align: 'left', border: true };
+const BAND: CellStyle = { font: 'Cascadia Mono', size: 14, bold: true, align: 'left', border: true };
 
 /** Shown where a read failed, so a gap is not taken for "none". */
 const NOT_READ = 'not read';
@@ -84,15 +84,14 @@ function beltCells(l: PlantLine, belts: OrdersSheetInput['belts']): [string | nu
   return [round2(count), round2(facts?.weightPerBelt ?? l.weight / count)];
 }
 
-function itemRow(l: PlantLine, belts: OrdersSheetInput['belts'], stock: OrdersSheetInput['stock']): StyledRow {
-  const mark = productMark(l.itemName, l.itemGroup, l.family);
-  const cell: CellStyle = { size: 14, border: true, fill: mark?.tint };
+function itemRow(l: PlantLine, belts: OrdersSheetInput['belts'], stock: OrdersSheetInput['stock'], fill?: string): StyledRow {
+  const cell: CellStyle = { size: 14, border: true, fill };
   const centred: CellStyle = { ...cell, align: 'center' };
   const [beltCount, beltWeight] = beltCells(l, belts);
   return {
     height: 18,
     cells: [
-      { value: l.itemCode, style: mark ? { ...cell, fill: mark.color, color: 'FFFFFF', bold: true } : cell },
+      { value: l.itemCode, style: cell },
       { value: l.itemName, style: cell },
       { value: l.rolls, style: centred },
       { value: beltCount, style: centred },
@@ -105,15 +104,18 @@ function itemRow(l: PlantLine, belts: OrdersSheetInput['belts'], stock: OrdersSh
 
 export function ordersSheet({ name, orders, belts, stock, warning }: OrdersSheetInput): StyledSheet {
   const rows: StyledRow[] = [{ height: 35.4, cells: COLUMNS.map((c) => ({ value: c.title, style: HEADER })) }];
+  const colours = repColours(orders.map((o) => o.rep));
   for (const o of orders) {
+    const rep = o.rep.trim();
+    const fill = colours.get(rep);
     const note = o.lines === null ? 'items not read' : warning(o);
     rows.push({
       height: 19.8,
       band: true,
-      cells: [{ value: `${o.id} - ${o.customerName}${note ? ` (${note})` : ''}`, style: BAND }],
+      cells: [{ value: `${o.id} - ${o.customerName}${note ? ` (${note})` : ''}${rep ? ` · Rep: ${rep}` : ''}`, style: { ...BAND, fill } }],
     });
     const lines = [...(o.lines ?? [])].sort((a, b) => a.itemName.localeCompare(b.itemName, 'en', { numeric: true }));
-    for (const l of lines) rows.push(itemRow(l, belts, stock));
+    for (const l of lines) rows.push(itemRow(l, belts, stock, fill));
   }
   // At 14 point a name needs about 1.3 of a column's characters each.
   const longest = Math.max(0, ...orders.flatMap((o) => (o.lines ?? []).map((l) => l.itemName.length)));
