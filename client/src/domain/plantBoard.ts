@@ -33,7 +33,14 @@ import { cancelledInSap } from './sapOrderState';
 import { addDays, fromIso, isoDate, mondayOf } from './weeks';
 
 export interface PlantLine {
+  itemCode: string;
   itemName: string;
+  itemGroup?: string;
+  /** Tread, bonding gum or solution, from the line's category. */
+  family: 'tread' | 'gum' | 'solution';
+  /** Whole rolls of tread; null on gum, solution and rubber sold by the kilo. */
+  rolls: number | null;
+  looseBelts: number;
   /** "4 rolls", "2 boxes + 1 roll", "6 cans", or '' (sold by the kilo). */
   packs: string;
   /** The line's weight: kilos, or litres on a solution line. */

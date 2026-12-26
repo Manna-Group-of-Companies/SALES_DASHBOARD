@@ -107,9 +107,9 @@ export interface AcctView {
 const clean = (v: unknown) => String(v ?? '').trim();
 const status = (s: string) => clean(s).toLowerCase();
 
-type Kind = 'tread' | 'gum' | 'solution';
+export type Kind = 'tread' | 'gum' | 'solution';
 
-function kindOf(category: unknown): Kind {
+export function kindOf(category: unknown): Kind {
   if (isSolutionCategory(category)) return 'solution';
   const t = clean(category).toLowerCase();
   return t === 'bg' || t.includes('gum') ? 'gum' : 'tread';
@@ -162,6 +162,15 @@ function packsOf(l: AcctLineInput, kind: Kind, kg: number): string {
  */
 export function packsText(l: { rolls: number; qty?: number; category?: string }, kg: number): string {
   return packsOf(l as AcctLineInput, kindOf(l.category), kg);
+}
+
+/**
+ * The same rule as a number: a tread line's rolls, or null on gum, solution
+ * and hot rubber sold by the kilo. Used by production's Excel sheet.
+ */
+export function rollCount(l: { rolls: number; category?: string }, kg: number): number | null {
+  if (kindOf(l.category) !== 'tread') return null;
+  return treadRolls(l as AcctLineInput, kg) || null;
 }
 
 function totals(shown: AcctLine[]) {

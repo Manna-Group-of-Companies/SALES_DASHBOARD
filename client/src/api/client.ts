@@ -98,7 +98,7 @@ import {
 import { allItemsReady, firstStage, isTerminalStage } from '@/domain/processStages';
 import { round2 } from '@/domain/productRules';
 import { unitRateFor, weightUnit } from '@/domain/solutionLine';
-import { packsText } from '@/domain/accountantView';
+import { kindOf, packsText, rollCount } from '@/domain/accountantView';
 import type { PlantLine, PlantOrder } from '@/domain/plantBoard';
 import { orderApprovals, ownerName, type VersionEntry } from '@/domain/orderApprovals';
 import { addDays, isoDate } from '@/domain/weeks';
@@ -123,7 +123,7 @@ import {
   orderActions,
   SALES_MANAGER_CANNOT_APPROVE,
 } from '@/domain/creditCommitment';
-import { stockFromKg, type StockFromKg } from '@/domain/stockFromKg';
+import { stockFromKg, weightPerBelt, type StockFromKg } from '@/domain/stockFromKg';
 import { asOnThePhone } from '@/domain/stockView';
 import {
   COND_CLOSED,
@@ -4349,7 +4349,14 @@ const plantLineCache = new Map<string, PlantLine[]>();
 function toPlantLine(l: OrderLine): PlantLine {
   const unit = weightUnit(l.category);
   return {
+    itemCode: l.itemCode,
     itemName: l.itemName,
+    itemGroup: l.itemGroup,
+    family: kindOf(l.category),
+    // A line with loose belts holds them in `qty` as part of a roll, so its
+    // whole rolls are `custom_rolls` alone.
+    rolls: l.looseBelts > 0 ? l.rolls || null : rollCount({ rolls: l.rolls || l.qty, category: l.category }, l.totalWeight),
+    looseBelts: l.looseBelts,
     packs: packsText({ rolls: l.rolls || l.qty, qty: l.qty, category: l.category }, l.totalWeight),
     weight: l.totalWeight,
     unit,
@@ -4414,6 +4421,33 @@ async function listOrdersForDay(
       approvals: orderApprovals(o, history?.versions ?? null, (owner) => history?.names.get(owner) ?? ownerName(owner)),
     };
   });
+}
+
+/** What the item master says of a belt, for production's Excel sheet. */
+export interface BeltFacts {
+  /** 0 when the master has none: hot rubber, gum, solution, or not filled in. */
+  beltsPerRoll: number;
+  weightPerBelt: number | null;
+}
+
+/** Belts per roll and weight per belt for `codes`, by item code. */
+async function listBeltFacts(codes: string[]): Promise<Map<string, BeltFacts>> {
+  const rows = await listDocsIn<Record<string, unknown>>(DOCTYPE.item, 'name', codes, {
+    fields: ['name', ITEM_FIELD.weightPerBelt, ITEM_FIELD.beltsPerRoll, ITEM_FIELD.weightPerRoll],
+  });
+  return new Map(
+    rows.map((r) => [
+      String(r.name),
+      {
+        beltsPerRoll: Number(r[ITEM_FIELD.beltsPerRoll]) || 0,
+        weightPerBelt: weightPerBelt({
+          storedWeightPerBelt: Number(r[ITEM_FIELD.weightPerBelt]),
+          weightPerRoll: Number(r[ITEM_FIELD.weightPerRoll]),
+          beltsPerRoll: Number(r[ITEM_FIELD.beltsPerRoll]),
+        }),
+      },
+    ]),
+  );
 }
 
 interface OrderHistory {
@@ -6723,6 +6757,7 @@ export const Api = {
     listQueue: listProductionQueue,
     listPlantBoard,
     listOrdersForDay,
+    listBeltFacts,
     getOrder: getOrderForProduction,
     moveDeliveryDate,
     acknowledgeChange: acknowledgeProductionChange,

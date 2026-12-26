@@ -8,26 +8,31 @@
  *
  * What is exported is what is on screen: the same filtered, corrected figures,
  * not a second query that could quietly disagree with the table above it.
+ *
+ * A page that needs colours or a layout of its own passes `workbook` instead
+ * of `rows` (production's Orders by Date), written by `styledWorkbook`.
  */
 
 import { useState } from 'react';
 import { Button } from '@/components/ui';
+import type { StyledSheet } from './styledWorkbook';
 
 export type SheetRow = Record<string, string | number | null | undefined>;
 
+type Content =
+  | { sheet: string; rows: () => SheetRow[]; workbook?: undefined }
+  | { workbook: () => Promise<StyledSheet[]> };
+
 export function ExportButton({
   filename,
-  sheet,
-  rows,
   disabled = false,
   label = 'Export',
+  ...content
 }: {
   filename: string;
-  sheet: string;
-  rows: () => SheetRow[];
   disabled?: boolean;
   label?: string;
-}) {
+} & Content) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -35,7 +40,12 @@ export function ExportButton({
     setBusy(true);
     setError(null);
     try {
-      const data = rows();
+      if (content.workbook) {
+        const { downloadWorkbook } = await import('./styledWorkbook');
+        await downloadWorkbook(await content.workbook(), filename);
+        return;
+      }
+      const data = content.rows();
       if (!data.length) {
         setError('Nothing to export');
         return;
@@ -54,7 +64,7 @@ export function ExportButton({
       }));
 
       const wb = XLSX.utils.book_new();
-      XLSX.utils.book_append_sheet(wb, ws, sheet.slice(0, 31));
+      XLSX.utils.book_append_sheet(wb, ws, content.sheet.slice(0, 31));
       XLSX.writeFile(wb, filename);
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Could not build the file');

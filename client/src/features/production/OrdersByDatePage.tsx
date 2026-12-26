@@ -7,8 +7,11 @@
  * shown, as on the plant screen (the user, 3 Dec 2026), which this page
  * replaced on the menu the same day the plant screen was hidden.
  *
- * The sheet is what is on screen: one row per line, the order's facts
- * repeated on each, so it sorts and filters in Excel without merged cells.
+ * The Excel file has two tabs. The first is production's own format (the
+ * user, 26 Dec 2026): each order as a band with its items under it, coloured
+ * by TRP grade - `ordersSheet`. The second, Details, is what is on screen: one
+ * row per line, the order's facts repeated on each, so it sorts and filters
+ * without merged cells.
  */
 
 import { useEffect, useMemo, useState } from 'react';
@@ -23,7 +26,10 @@ import { frappeToday } from '@/domain/serverClock';
 import { useAppSelector } from '@/store/hooks';
 import { selectUser } from '@/store/selectors';
 import { Alert, Empty, Input, Segmented, Select } from '@/components/ui';
+import { describeReading, stockReading } from '@/domain/stockView';
 import { ExportButton, type SheetRow } from '@/features/reports/ExportButton';
+import type { StyledSheet } from '@/features/reports/styledWorkbook';
+import { ordersSheet } from './ordersSheet';
 import '@/components/layout/layout.css';
 import '@/features/hr/attendance.css';
 
@@ -34,6 +40,12 @@ function stateOf(o: PlantOrder): string {
   if ((o.poStatus ?? '').trim() === PO_STATUS.approved) return PLANT_STATUS_LABEL[plantStatus(o)];
   const pill = statusPill(o.poStatus);
   return pill.text.charAt(0) + pill.text.slice(1).toLowerCase();
+}
+
+/** What the Excel sheet says beside an order not to be made as it stands; '' once approved. */
+function warningOf(o: PlantOrder): string {
+  const approved = (o.poStatus ?? '').trim() === PO_STATUS.approved;
+  return approved && plantStatus(o) !== 'cancelled' ? '' : stateOf(o);
 }
 
 /**
@@ -116,7 +128,7 @@ export function OrdersByDatePage() {
     [orders],
   );
 
-  const exportRows = (): SheetRow[] =>
+  const detailRows = (): SheetRow[] =>
     orders.flatMap((o) => {
       const head = {
         Order: o.id,
@@ -136,9 +148,10 @@ export function OrdersByDatePage() {
         Remark: remarkOf(o),
       };
       const lines = o.lines ?? [];
-      if (!lines.length) return [{ ...head, Item: o.lines === null ? '(items not read)' : '' }];
+      if (!lines.length) return [{ ...head, 'Item No.': '', Item: o.lines === null ? '(items not read)' : '' }];
       return lines.map((l) => ({
         ...head,
+        'Item No.': l.itemCode,
         Item: l.itemName,
         Packed: l.packs || undefined,
         Kg: l.unit === 'kg' ? kg(l.weight) : undefined,
@@ -146,6 +159,29 @@ export function OrdersByDatePage() {
         'Packing note': l.packingNote || undefined,
       }));
     });
+
+  // The belts and the stock are read when the button is pressed. Either may
+  // fail without losing the sheet: its cells then say "not read".
+  const workbook = async (): Promise<StyledSheet[]> => {
+    const codes = orders.flatMap((o) => (o.lines ?? []).map((l) => l.itemCode)).filter(Boolean);
+    const [belts, shelf, { plainSheet }] = await Promise.all([
+      Api.production.listBeltFacts(codes).catch(() => null),
+      Api.sales.listMinimumStock().catch(() => null),
+      import('@/features/reports/styledWorkbook'),
+    ]);
+    const stock =
+      shelf &&
+      new Map(
+        shelf.map((s): [string, string] => {
+          const r = stockReading(s, user?.role);
+          return [s.itemCode, r ? describeReading(r) : ''];
+        }),
+      );
+    return [
+      ordersSheet({ name: `Orders ${day}`, orders, belts, stock, warning: warningOf }),
+      plainSheet('Details', detailRows()),
+    ];
+  };
 
   return (
     <div>
@@ -155,8 +191,7 @@ export function OrdersByDatePage() {
           <ExportButton
             label="Excel"
             filename={`orders-${by === 'delivery' ? 'due' : 'raised'}-${day}${unit ? `-${unit.replace(/\s+/g, '-')}` : ''}.xlsx`}
-            sheet={`Orders ${day}`}
-            rows={exportRows}
+            workbook={workbook}
             disabled={loading || orders.length === 0}
           />
         </div>
