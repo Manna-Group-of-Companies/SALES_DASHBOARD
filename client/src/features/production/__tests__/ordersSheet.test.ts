@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest';
 import * as XLSX from 'xlsx';
 import type { PlantLine, PlantOrder } from '@/domain/plantBoard';
 import { buildWorkbook, columnName, plainSheet, workbookParts } from '@/features/reports/styledWorkbook';
-import { ordersSheet, type OrdersSheetInput } from '../ordersSheet';
+import { beltsFromCode, ordersSheet, type OrdersSheetInput } from '../ordersSheet';
 
 const line = (over: Partial<PlantLine>): PlantLine => ({
   itemCode: 'PMD03504002',
@@ -71,13 +71,27 @@ describe("production's order sheet", () => {
     const row = (l: Partial<PlantLine>, belts = input({}).belts) => values(input({ belts, orders: [order({ lines: [line(l)] })] }))[2]!;
     expect(row({ rolls: 3, looseBelts: 1 }).slice(2, 5)).toEqual([3, 7, 11.6]);
     expect(row({ rolls: null, looseBelts: 1 }).slice(2, 5)).toEqual([null, 1, 11.6]);
-    // Hot rubber: no belts in the master, so blank, not 0.
-    expect(row({ itemCode: 'HMD001340' }).slice(2, 5)).toEqual([1, null, null]);
-    expect(row({ family: 'solution', rolls: null, unit: 'L', weight: 60 }).slice(2, 6)).toEqual([null, null, null, 60]);
+  });
+
+  it('shows No of Belt on every line: from the code when the master is empty, else why there is none', () => {
+    const none = new Map([['PMD00204004', { beltsPerRoll: 0, weightPerBelt: null }]]);
+    const row = (l: Partial<PlantLine>, belts: OrdersSheetInput['belts'] = none) =>
+      values(input({ belts, orders: [order({ lines: [line(l)] })] }))[2]!.slice(3, 5);
+    expect(row({ itemCode: 'PMD00204004', rolls: 2, weight: 48 })).toEqual([8, 6]);
+    expect(row({ itemCode: 'PMD00204004', rolls: 2, weight: 48 }, null)).toEqual([8, 6]);
+    expect(row({ itemCode: 'I-10067', itemName: 'TREAD RUBBER PRECURED BLACK PEARL 156 AJAX 99' })).toEqual(['not set', 'not set']);
+    expect(row({ itemCode: 'HMD001340', itemName: 'HOT MANNA DOUBLE BLUE 60 20 (BLACK PEARL)' })).toEqual(['-', '-']);
+    expect(row({ itemCode: 'SM030001', family: 'solution', rolls: null, unit: 'L', weight: 60 })).toEqual(['-', '-']);
+  });
+
+  it('reads belts per roll off a precured code only', () => {
+    expect(['PMB02511002', 'PMD02001003', 'PV001100004', 'PMD01003008', 'PMD01003010'].map(beltsFromCode)).toEqual([2, 3, 4, 8, 10]);
+    expect(['I-11671', 'HMD001340', 'HMBT01005', 'SM030001', 'BM02400504', ''].map(beltsFromCode)).toEqual([null, null, null, null, null, null]);
   });
 
   it('says what could not be read rather than leaving a blank', () => {
-    expect(values(input({ belts: null, stock: null }))[2]!.slice(3)).toEqual(['not read', 'not read', 23.2, 'not read']);
+    const old = input({ belts: null, stock: null, orders: [order({ lines: [line({ itemCode: 'I-11671' })] })] });
+    expect(values(old)[2]!.slice(3)).toEqual(['not read', 'not read', 23.2, 'not read']);
     expect(values(input({ orders: [order({ lines: null })] }))).toHaveLength(2);
     expect(values(input({ orders: [order({ lines: null })] }))[1]).toEqual(['SAL-ORD-2026-00241 - Royal Tyres (items not read)']);
   });

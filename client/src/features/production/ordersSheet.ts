@@ -47,14 +47,41 @@ export interface OrdersSheetInput {
   warning: (o: PlantOrder) => string;
 }
 
-/** How many belts a line comes to, and what one weighs; blank for rubber not made in belts. */
-function beltCells(l: PlantLine, belts: OrdersSheetInput['belts']): [string | number | null, string | number | null] {
-  if (l.family !== 'tread') return [null, null];
-  if (!belts) return [NOT_READ, NOT_READ];
-  const facts = belts.get(l.itemCode);
-  if (!facts?.beltsPerRoll) return [null, null];
-  const count = (l.rolls ?? 0) * facts.beltsPerRoll + l.looseBelts;
-  return [count > 0 ? round2(count) : null, facts.weightPerBelt === null ? null : round2(facts.weightPerBelt)];
+/** Hot rubber, gum and solution are not made in belts. */
+const NO_BELTS = '-';
+/** A precured item nobody has given a belt count, in the master or its code. */
+const NOT_SET = 'not set';
+
+/**
+ * Belts per roll as SAP's precured codes carry it: the last two digits, so
+ * PMB02511002 is 2 and PMD00810004 is 4. Checked on 26 Dec 2026 against every
+ * item with such a code and a belt count: 826 of 826 agree. Used only where
+ * the item master is empty (21 items that day). The old I-xxxxx codes say
+ * nothing, and give null.
+ */
+export function beltsFromCode(code: string): number | null {
+  const m = /^P[A-Z]{1,2}\d+(\d{2})$/.exec(code.trim());
+  return m && code.trim().length === 11 ? Number(m[1]) || null : null;
+}
+
+/**
+ * How many belts a line comes to, and what one weighs. The user wants the
+ * belts on every line (26 Dec 2026), so no cell here is ever blank: a line
+ * with no count says why.
+ */
+function beltCells(l: PlantLine, belts: OrdersSheetInput['belts']): [string | number, string | number] {
+  const facts = belts?.get(l.itemCode);
+  const perRoll = facts?.beltsPerRoll || beltsFromCode(l.itemCode);
+  if (l.family !== 'tread') return [NO_BELTS, NO_BELTS];
+  if (!perRoll) {
+    if (!belts) return [NOT_READ, NOT_READ];
+    const why = /\b(PCTR|PRECURED)\b/i.test(l.itemName) ? NOT_SET : NO_BELTS;
+    return [why, why];
+  }
+  const count = (l.rolls ?? 0) * perRoll + l.looseBelts;
+  if (count <= 0) return [NOT_SET, NOT_SET];
+  // The master's weight of a belt, else this line's own kilos over its belts.
+  return [round2(count), round2(facts?.weightPerBelt ?? l.weight / count)];
 }
 
 function itemRow(l: PlantLine, belts: OrdersSheetInput['belts'], stock: OrdersSheetInput['stock']): StyledRow {
