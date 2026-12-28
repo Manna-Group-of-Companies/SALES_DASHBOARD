@@ -3,15 +3,17 @@
  *
  * The `xlsx` package every other export uses reads styles but does not write
  * them (its community build drops them silently), so a coloured sheet needs
- * the workbook's XML written here. `xlsx` still does the zip, through the
- * container it exports as `CFB`, so nothing new is downloaded.
+ * the workbook's XML written here, and packed by `zip`. It keeps to the parts
+ * Excel itself writes, in Excel's order, so an antivirus sees an ordinary
+ * workbook.
  *
  * Only what production's order sheet uses is here (26 Dec 2026). Text goes in
- * as text (`inlineStr`), so a customer's name starting with "=" is never run
- * as a formula.
+ * as shared strings, so a customer's name starting with "=" is never run as a
+ * formula.
  */
 
 import type { SheetRow } from './ExportButton';
+import { zip } from './zip';
 
 export interface CellStyle {
   font?: string;
@@ -54,6 +56,7 @@ const XML = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n';
 const MAIN = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main';
 const RELS = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
 const PKG = 'http://schemas.openxmlformats.org/package/2006';
+const MADE_BY = 'Manna Sales Dashboard';
 
 /** XML text: entities escaped, and the control characters XML forbids dropped. */
 const esc = (s: string): string =>
@@ -123,7 +126,24 @@ class Styles {
   }
 }
 
-function sheetXml(sheet: StyledSheet, styles: Styles, first: boolean): string {
+/** Every text in the workbook once; a cell holds its number. */
+class SharedStrings {
+  private readonly at = new Map<string, number>();
+  private uses = 0;
+
+  id(s: string): number {
+    this.uses++;
+    if (!this.at.has(s)) this.at.set(s, this.at.size);
+    return this.at.get(s)!;
+  }
+
+  xml(): string {
+    const items = [...this.at.keys()].map((s) => `<si><t xml:space="preserve">${esc(s)}</t></si>`);
+    return `${XML}<sst xmlns="${MAIN}" count="${this.uses}" uniqueCount="${items.length}">${items.join('')}</sst>`;
+  }
+}
+
+function sheetXml(sheet: StyledSheet, styles: Styles, strings: SharedStrings, first: boolean): string {
   const columns = sheet.widths.length;
   const merges: string[] = [];
 
@@ -133,7 +153,7 @@ function sheetXml(sheet: StyledSheet, styles: Styles, first: boolean): string {
       const at = `r="${columnName(c)}${r + 1}" s="${styles.id(cell.style)}"`;
       const v = cell.value;
       if (typeof v === 'number' && Number.isFinite(v)) return `<c ${at}><v>${v}</v></c>`;
-      if (typeof v === 'string' && v !== '') return `<c ${at} t="inlineStr"><is><t xml:space="preserve">${esc(v)}</t></is></c>`;
+      if (typeof v === 'string' && v !== '') return `<c ${at} t="s"><v>${strings.id(v)}</v></c>`;
       return `<c ${at}/>`;
     });
     if (row.band && columns > 1) merges.push(`A${r + 1}:${columnName(columns - 1)}${r + 1}`);
@@ -156,14 +176,12 @@ function sheetXml(sheet: StyledSheet, styles: Styles, first: boolean): string {
   );
 }
 
-/** The workbook's files, by their path inside the .xlsx. */
-export function workbookParts(sheets: StyledSheet[]): Record<string, string> {
+/** The workbook's files, by their path inside the .xlsx, in the order Excel packs them. */
+export function workbookParts(sheets: StyledSheet[], when: Date = new Date()): Record<string, string> {
   const styles = new Styles();
+  const strings = new SharedStrings();
   const names = sheets.map((s) => tabName(s.name));
-  const parts: Record<string, string> = {};
-  sheets.forEach((s, i) => {
-    parts[`xl/worksheets/sheet${i + 1}.xml`] = sheetXml(s, styles, i === 0);
-  });
+  const pages = sheets.map((s, i) => sheetXml(s, styles, strings, i === 0));
 
   const titles = sheets
     .map((s, i) =>
@@ -172,41 +190,63 @@ export function workbookParts(sheets: StyledSheet[]): Record<string, string> {
         : '',
     )
     .join('');
-  parts['xl/workbook.xml'] =
-    `${XML}<workbook xmlns="${MAIN}" xmlns:r="${RELS}"><sheets>` +
-    names.map((n, i) => `<sheet name="${esc(n)}" sheetId="${i + 1}" r:id="rId${i + 1}"/>`).join('') +
-    `</sheets>${titles ? `<definedNames>${titles}</definedNames>` : ''}</workbook>`;
-  parts['xl/_rels/workbook.xml.rels'] =
-    `${XML}<Relationships xmlns="${PKG}/relationships">` +
-    sheets.map((_, i) => `<Relationship Id="rId${i + 1}" Type="${RELS}/worksheet" Target="worksheets/sheet${i + 1}.xml"/>`).join('') +
-    `<Relationship Id="rId${sheets.length + 1}" Type="${RELS}/styles" Target="styles.xml"/></Relationships>`;
-  parts['xl/styles.xml'] = styles.xml();
-  parts['_rels/.rels'] =
-    `${XML}<Relationships xmlns="${PKG}/relationships">` +
-    `<Relationship Id="rId1" Type="${RELS}/officeDocument" Target="xl/workbook.xml"/></Relationships>`;
   const type = 'application/vnd.openxmlformats-officedocument.spreadsheetml';
-  parts['[Content_Types].xml'] =
-    `${XML}<Types xmlns="${PKG}/content-types">` +
-    '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>' +
-    '<Default Extension="xml" ContentType="application/xml"/>' +
-    `<Override PartName="/xl/workbook.xml" ContentType="${type}.sheet.main+xml"/>` +
-    `<Override PartName="/xl/styles.xml" ContentType="${type}.styles+xml"/>` +
-    sheets.map((_, i) => `<Override PartName="/xl/worksheets/sheet${i + 1}.xml" ContentType="${type}.worksheet+xml"/>`).join('') +
-    '</Types>';
+  const props = 'application/vnd.openxmlformats-';
+  const rel = (id: number, kind: string, target: string) => `<Relationship Id="rId${id}" Type="${kind}" Target="${target}"/>`;
+  const rels = (list: string[]) => `${XML}<Relationships xmlns="${PKG}/relationships">${list.join('')}</Relationships>`;
+  const part = (path: string, contentType: string) => `<Override PartName="/${path}" ContentType="${contentType}+xml"/>`;
+
+  const parts: Record<string, string> = {
+    '[Content_Types].xml':
+      `${XML}<Types xmlns="${PKG}/content-types">` +
+      '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>' +
+      '<Default Extension="xml" ContentType="application/xml"/>' +
+      part('xl/workbook.xml', `${type}.sheet.main`) +
+      pages.map((_, i) => part(`xl/worksheets/sheet${i + 1}.xml`, `${type}.worksheet`)).join('') +
+      part('xl/styles.xml', `${type}.styles`) +
+      part('xl/sharedStrings.xml', `${type}.sharedStrings`) +
+      part('docProps/core.xml', `${props}package.core-properties`) +
+      part('docProps/app.xml', `${props}officedocument.extended-properties`) +
+      '</Types>',
+    '_rels/.rels': rels([
+      rel(1, `${RELS}/officeDocument`, 'xl/workbook.xml'),
+      rel(2, `${PKG}/relationships/metadata/core-properties`, 'docProps/core.xml'),
+      rel(3, `${RELS}/extended-properties`, 'docProps/app.xml'),
+    ]),
+    'xl/workbook.xml':
+      `${XML}<workbook xmlns="${MAIN}" xmlns:r="${RELS}"><bookViews><workbookView/></bookViews><sheets>` +
+      names.map((n, i) => `<sheet name="${esc(n)}" sheetId="${i + 1}" r:id="rId${i + 1}"/>`).join('') +
+      `</sheets>${titles ? `<definedNames>${titles}</definedNames>` : ''}</workbook>`,
+    'xl/_rels/workbook.xml.rels': rels([
+      ...pages.map((_, i) => rel(i + 1, `${RELS}/worksheet`, `worksheets/sheet${i + 1}.xml`)),
+      rel(pages.length + 1, `${RELS}/styles`, 'styles.xml'),
+      rel(pages.length + 2, `${RELS}/sharedStrings`, 'sharedStrings.xml'),
+    ]),
+  };
+  pages.forEach((xml, i) => {
+    parts[`xl/worksheets/sheet${i + 1}.xml`] = xml;
+  });
+  parts['xl/styles.xml'] = styles.xml();
+  parts['xl/sharedStrings.xml'] = strings.xml();
+  parts['docProps/core.xml'] =
+    `${XML}<cp:coreProperties xmlns:cp="${PKG}/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/"` +
+    ' xmlns:dcterms="http://purl.org/dc/terms/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">' +
+    `<dc:creator>${MADE_BY}</dc:creator>` +
+    `<dcterms:created xsi:type="dcterms:W3CDTF">${when.toISOString().slice(0, 19)}Z</dcterms:created></cp:coreProperties>`;
+  parts['docProps/app.xml'] =
+    `${XML}<Properties xmlns="http://schemas.openxmlformats.org/officeDocument/2006/extended-properties">` +
+    `<Application>${MADE_BY}</Application></Properties>`;
   return parts;
 }
 
 /** The .xlsx file's bytes. */
-export async function buildWorkbook(sheets: StyledSheet[]): Promise<Uint8Array> {
-  const { CFB } = await import('xlsx');
-  const zip = CFB.utils.cfb_new();
+export async function buildWorkbook(sheets: StyledSheet[], when: Date = new Date()): Promise<Uint8Array> {
   const utf8 = new TextEncoder();
-  const parts = workbookParts(sheets);
-  // The content types first, as Excel writes them.
-  for (const path of ['[Content_Types].xml', ...Object.keys(parts).filter((p) => p !== '[Content_Types].xml')]) {
-    CFB.utils.cfb_add(zip, path, utf8.encode(parts[path]!));
-  }
-  return new Uint8Array(CFB.write(zip, { fileType: 'zip', type: 'array', compression: true }));
+  const parts = Object.entries(workbookParts(sheets, when));
+  return zip(
+    parts.map(([path, xml]) => ({ path, data: utf8.encode(xml) })),
+    when,
+  );
 }
 
 /** Hand the file to the browser as a download. */

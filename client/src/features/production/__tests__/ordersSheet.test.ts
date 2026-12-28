@@ -2,10 +2,12 @@
  * Production's order sheet, checked on the file itself: built, then read back
  * the way Excel would.
  */
+import { inflateRawSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
 import * as XLSX from 'xlsx';
 import type { PlantLine, PlantOrder } from '@/domain/plantBoard';
 import { buildWorkbook, columnName, plainSheet, workbookParts } from '@/features/reports/styledWorkbook';
+import { crc32 } from '@/features/reports/zip';
 import { beltsFromCode, ordersSheet, type OrdersSheetInput } from '../ordersSheet';
 
 const line = (over: Partial<PlantLine>): PlantLine => ({
@@ -114,6 +116,31 @@ describe('the file', () => {
     expect(ws.F3).toMatchObject({ t: 'n', v: 23.2 });
     expect(ws.A3.s.fgColor.rgb).toBe('FFD9B3');
     expect(XLSX.utils.sheet_to_json(wb.Sheets.Details!, { header: 1 })).toEqual([['Order', 'Kg', 'Note'], ['A', 1.5], ['B', , 'x']]);
+  });
+
+  it('is packed as Excel packs one: content types first, real dates, sound contents', async () => {
+    const when = new Date(2026, 11, 26, 18, 30, 10);
+    const bytes = await buildWorkbook([ordersSheet(input({}))], when);
+    const view = new DataView(bytes.buffer);
+    const seen: string[] = [];
+    let at = 0;
+    while (view.getUint32(at, true) === 0x04034b50) {
+      const [size, nameLength] = [view.getUint32(at + 18, true), view.getUint16(at + 26, true)];
+      const name = new TextDecoder().decode(bytes.slice(at + 30, at + 30 + nameLength));
+      const body = bytes.slice(at + 30 + nameLength, at + 30 + nameLength + size);
+      const date = view.getUint16(at + 12, true);
+      expect([date >> 9, (date >> 5) & 15, date & 31], name).toEqual([46, 12, 26]);
+      const data = new Uint8Array(inflateRawSync(body));
+      expect(view.getUint32(at + 14, true), name).toBe(crc32(data));
+      expect(view.getUint32(at + 22, true), name).toBe(data.length);
+      seen.push(name);
+      at += 30 + nameLength + size;
+    }
+    expect(seen).toEqual([
+      '[Content_Types].xml', '_rels/.rels', 'xl/workbook.xml', 'xl/_rels/workbook.xml.rels', 'xl/worksheets/sheet1.xml',
+      'xl/styles.xml', 'xl/sharedStrings.xml', 'docProps/core.xml', 'docProps/app.xml',
+    ]);
+    expect(crc32(new TextEncoder().encode('123456789'))).toBe(0xcbf43926);
   });
 
   it('takes any customer name: symbols, a leading "=", a control character', async () => {
